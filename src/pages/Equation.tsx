@@ -163,7 +163,7 @@ export default function Equation() {
     }, [profileMonth, profileDay, profileYear, profileName]);
 
     const [searchQuery, setSearchQuery] = useState('');
-    const [activeCategory, setActiveCategory] = useState<CategoryId>('countries');
+    const [activeCategory, setActiveCategory] = useState<CategoryId | null>(null);
     const [compatSection, setCompatSection] = useState<'compatible' | 'incompatible'>('compatible');
     const [selectedSignName, setSelectedSignName] = useState<string>(EARTH_SIGNS[0].name);
     const [activeIndicatorWidth, setActiveIndicatorWidth] = useState<number>(72);
@@ -176,11 +176,12 @@ export default function Equation() {
     const isAdjustingLoopRef = useRef<boolean>(false);
 
     const currentCategory = useMemo(
-        () => SEARCH_CATEGORIES.find((c) => c.id === activeCategory) || SEARCH_CATEGORIES[0],
+        () => (activeCategory ? SEARCH_CATEGORIES.find((c) => c.id === activeCategory) || null : null),
         [activeCategory]
     );
 
     const groupedBySign = useMemo(() => {
+        if (!currentCategory) return [];
         const q = normalizeSearchText(searchQuery);
 
         const filtered = currentCategory.items.filter((item) => {
@@ -727,10 +728,6 @@ export default function Equation() {
                             scrollSnapType: 'x proximity',
                             scrollPaddingLeft: `${LEFT_ANCHOR_OFFSET}px`,
                             padding: `4px ${shouldLoop ? '16px' : '60%'} 10px ${LEFT_ANCHOR_OFFSET}px`,
-                            maskImage:
-                                'linear-gradient(to right, black 0%, black 52%, rgba(0,0,0,0.45) 82%, transparent 100%)',
-                            WebkitMaskImage:
-                                'linear-gradient(to right, black 0%, black 52%, rgba(0,0,0,0.45) 82%, transparent 100%)',
                         }}
                     >
                         {loopedGroups.map(({ sign, items }, flatIdx) => {
@@ -795,7 +792,9 @@ export default function Equation() {
                         color: 'var(--text-secondary)',
                     }}
                 >
-                    {t('No matching entries found.')}
+                    {!activeCategory
+                        ? (language === 'fr' ? 'Sélectionner une catégorie' : 'Select a category')
+                        : t('No matching entries found.')}
                 </div>
             ) : (
                 <div
