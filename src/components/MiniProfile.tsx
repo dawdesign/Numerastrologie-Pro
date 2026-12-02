@@ -215,7 +215,7 @@ export default function MiniProfile({ label, subLabel, month, day, year, onMonth
 
             {reading && (
                 <div style={{ display: 'grid', gridTemplateColumns: variant === 'stadium' ? '1fr' : 'repeat(4, 1fr)', gap: '8px', width: '100%' }}>
-                    {/* Sky Sign Card */}
+                    {/* Sun Sign Card */}
                     {variant === 'full' && (
                         <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '12px 8px', textAlign: 'center', border: highlights?.skySign ? `3px solid ${highlights.skySign}` : undefined }}>
                             <div style={{ fontSize: '2.5rem', lineHeight: 1, marginBottom: '8px' }}>

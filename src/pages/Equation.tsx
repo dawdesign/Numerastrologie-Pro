@@ -1,1201 +1,1066 @@
-import { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
-import { calculateLifePath, reduceNumber, MASTER_NUMBERS } from '../engine/numerology';
-import { getEarthSign, getWesternSign, EARTH_SIGNS, WESTERN_SIGNS } from '../engine/astrology';
-import { EarthSignEmoji, SkySignEmoji } from '../components/ZodiacEmoji';
+import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { Search, X, Globe, Shirt, Car } from 'lucide-react';
+import { EARTH_SIGNS, getEarthSign, checkEarthSignCompatibility } from '../engine/astrology';
+import type { Compatibility, ZodiacSign } from '../engine/astrology';
+import { calculateLifePath } from '../engine/numerology';
+import { COUNTRIES_FOUNDING_DATA } from '../data/countriesData';
+import { CLOTHING_BRANDS_DATA } from '../data/clothingBrandsData';
+import { CAR_BRANDS_DATA } from '../data/carBrandsData';
+import { EarthSignEmoji } from '../components/ZodiacEmoji';
 import { useSettings } from '../context/SettingsContext';
 
-type DateResult = {
-    dateObj: Date;
-    dateStr: string;
-    lifepath: number | string;
-    unreduced: number;
-    dayReduced: number;
-    day: number;
-    earthSign: typeof EARTH_SIGNS[0];
-    skySign: typeof WESTERN_SIGNS[0];
-};
+type CategoryId = 'countries' | 'clothing' | 'cars';
 
-interface FilterOption {
-    id: string | number;
-    label: string;
-    emoji?: string;
+interface DirectoryItem {
+    id: string;
+    name: string;
+    year?: number;
+    isExactDateUnknown?: boolean;
+    lifepathLabel?: string;
+    earthSign: string;
+    aliases?: string[];
+    image: string;
+    invertInDark?: boolean;
+    whiteBg?: boolean;
+    isFlag?: boolean;
+    isFullBleed?: boolean;
 }
 
-type ModalType = 'lifepath' | 'secondary' | 'earthYear' | 'skySign' | null;
+interface SearchCategoryConfig {
+    id: CategoryId;
+    labelKey: string;
+    icon: typeof Globe;
+    items: DirectoryItem[];
+}
+
+const LEFT_ANCHOR_OFFSET = 10;
+
+const SEARCH_CATEGORIES: SearchCategoryConfig[] = [
+    {
+        id: 'countries',
+        labelKey: 'Countries',
+        icon: Globe,
+        items: COUNTRIES_FOUNDING_DATA.map((c) => {
+            let lifepathLabel: string | undefined;
+            if (!c.isExactDateUnknown && c.month && c.day && c.year) {
+                const { lifepath, unreduced } = calculateLifePath(c.month, c.day, c.year);
+                lifepathLabel =
+                    unreduced !== lifepath && typeof lifepath !== 'string'
+                        ? `${unreduced}/${lifepath}`
+                        : `${lifepath}`;
+            }
+            return {
+                id: `country-${c.name}`,
+                name: c.name,
+                year: c.year,
+                isExactDateUnknown: c.isExactDateUnknown,
+                lifepathLabel,
+                earthSign: c.earthSign,
+                aliases: c.aliases,
+                image: c.image || '',
+                isFlag: true,
+                isFullBleed: true,
+            };
+        }),
+    },
+    {
+        id: 'clothing',
+        labelKey: 'Clothing brands',
+        icon: Shirt,
+        items: CLOTHING_BRANDS_DATA.map((b) => ({
+            id: `brand-${b.name}`,
+            name: b.name,
+            year: b.year,
+            earthSign: b.earthSign,
+            aliases: b.aliases,
+            image: b.image,
+            invertInDark: b.invertInDark,
+            whiteBg: Boolean(b.whiteBg),
+            isFlag: false,
+            isFullBleed: Boolean(b.opaqueBg),
+        })),
+    },
+    {
+        id: 'cars',
+        labelKey: 'Cars',
+        icon: Car,
+        items: CAR_BRANDS_DATA.map((b) => {
+            let lifepathLabel: string | undefined;
+            if (!b.isExactDateUnknown && b.month && b.day && b.year) {
+                const { lifepath, unreduced } = calculateLifePath(b.month, b.day, b.year);
+                lifepathLabel =
+                    unreduced !== lifepath && typeof lifepath !== 'string'
+                        ? `${unreduced}/${lifepath}`
+                        : `${lifepath}`;
+            }
+            return {
+                id: `car-${b.name}`,
+                name: b.name,
+                year: b.year,
+                isExactDateUnknown: false,
+                lifepathLabel,
+                earthSign: b.earthSign,
+                aliases: b.aliases,
+                image: b.image,
+                whiteBg: Boolean(b.whiteBg),
+                isFlag: false,
+                isFullBleed: false,
+            };
+        }),
+    },
+];
+
+function normalizeSearchText(str: string): string {
+    return str
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+}
 
 export default function Equation() {
-    const { t, language } = useSettings();
+    const { t, language, theme } = useSettings();
+    const [searchParams] = useSearchParams();
+    const navigate = useNavigate();
 
-    // Default dates: start date filled with current date, finish date set to 1 year ahead
-    const today = new Date();
-    const [startDay, setStartDay] = useState<string>(() => today.getDate().toString());
-    const [startMonth, setStartMonth] = useState<string>(() => (today.getMonth() + 1).toString());
-    const [startYear, setStartYear] = useState<string>(() => today.getFullYear().toString());
+    const profileMonth = searchParams.get('pm');
+    const profileDay = searchParams.get('pd');
+    const profileYear = searchParams.get('py');
+    const profileName = searchParams.get('name');
 
-    const [endDay, setEndDay] = useState<string>(() => today.getDate().toString());
-    const [endMonth, setEndMonth] = useState<string>(() => (today.getMonth() + 1).toString());
-    const [endYear, setEndYear] = useState<string>(() => (today.getFullYear() + 1).toString());
+    const exportedProfile = useMemo(() => {
+        const pm = profileMonth ? parseInt(profileMonth, 10) : null;
+        const pd = profileDay ? parseInt(profileDay, 10) : null;
+        const py = profileYear ? parseInt(profileYear, 10) : null;
+        let name = profileName;
 
-    const [dateError, setDateError] = useState('');
+        if (!pm || !pd || !py) return null;
 
-    // Multi-select search filters
-    const [selectedLifePaths, setSelectedLifePaths] = useState<string[]>(() => {
         try {
-            const stored = localStorage.getItem('eqSelectedLifePaths');
-            if (stored) return JSON.parse(stored);
-            const oldSingle = localStorage.getItem('eqTargetLifePath');
-            return oldSingle ? [oldSingle] : [];
-        } catch {
-            return [];
-        }
-    });
-
-    const [selectedSecondaryEnergies, setSelectedSecondaryEnergies] = useState<number[]>(() => {
-        try {
-            const stored = localStorage.getItem('eqSelectedSecondaryEnergies');
-            if (stored) return JSON.parse(stored);
-            const oldSingle = localStorage.getItem('eqTargetSecondaryEnergy') || localStorage.getItem('eqTargetDay');
-            return oldSingle ? [parseInt(oldSingle, 10)] : [];
-        } catch {
-            return [];
-        }
-    });
-
-    const [selectedEarthYears, setSelectedEarthYears] = useState<number[]>(() => {
-        try {
-            const stored = localStorage.getItem('eqSelectedEarthYears');
-            if (stored) return JSON.parse(stored);
-            const oldSingle = localStorage.getItem('eqTargetEarthYear') || localStorage.getItem('eqTargetEarthSign');
-            return oldSingle !== null && oldSingle !== '' ? [parseInt(oldSingle, 10)] : [];
-        } catch {
-            return [];
-        }
-    });
-
-    const [selectedSkySigns, setSelectedSkySigns] = useState<string[]>(() => {
-        try {
-            const stored = localStorage.getItem('eqSelectedSkySigns');
-            if (stored) return JSON.parse(stored);
-            const oldSingle = localStorage.getItem('eqTargetSkySign');
-            return oldSingle ? [oldSingle] : [];
-        } catch {
-            return [];
-        }
-    });
-
-    // Centralized Modal State
-    const [activeModal, setActiveModal] = useState<ModalType>(null);
-
-    const [results, setResults] = useState<DateResult[]>([]);
-    const [searched, setSearched] = useState(false);
-
-    // Persist to localStorage
-    useEffect(() => {
-        localStorage.setItem('eqSelectedLifePaths', JSON.stringify(selectedLifePaths));
-        localStorage.setItem('eqSelectedSecondaryEnergies', JSON.stringify(selectedSecondaryEnergies));
-        localStorage.setItem('eqSelectedEarthYears', JSON.stringify(selectedEarthYears));
-        localStorage.setItem('eqSelectedSkySigns', JSON.stringify(selectedSkySigns));
-    }, [selectedLifePaths, selectedSecondaryEnergies, selectedEarthYears, selectedSkySigns]);
-
-    // Lock body scroll when any filter modal is open, and handle Escape key
-    useEffect(() => {
-        if (!activeModal) return;
-        const prevOverflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
-
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setActiveModal(null);
-        };
-        window.addEventListener('keydown', handleKeyDown);
-
-        return () => {
-            document.body.style.overflow = prevOverflow;
-            window.removeEventListener('keydown', handleKeyDown);
-        };
-    }, [activeModal]);
-
-    const resetStartDateToToday = () => {
-        const now = new Date();
-        setStartDay(now.getDate().toString());
-        setStartMonth((now.getMonth() + 1).toString());
-        setStartYear(now.getFullYear().toString());
-    };
-
-    const resetAllFilters = () => {
-        setSelectedLifePaths([]);
-        setSelectedSecondaryEnergies([]);
-        setSelectedEarthYears([]);
-        setSelectedSkySigns([]);
-    };
-
-    const totalFiltersActive = 
-        selectedLifePaths.length + 
-        selectedSecondaryEnergies.length + 
-        selectedEarthYears.length + 
-        selectedSkySigns.length;
-
-    // Filter Options Definitions
-    const lifepathOptions: FilterOption[] = [
-        { id: '1', label: '1' },
-        { id: '3', label: '3' },
-        { id: '4', label: '4' },
-        { id: '5', label: '5' },
-        { id: '6', label: '6' },
-        { id: '7', label: '7' },
-        { id: '8', label: '8' },
-        { id: '9', label: '9' },
-        { id: '11', label: '11' },
-        { id: '13', label: '13 (13/4)' },
-        { id: '22', label: '22' },
-        { id: '24', label: '24 (24/6)' },
-        { id: '28', label: '28 (28/1)' },
-        { id: '31', label: '31 (31/4)' },
-        { id: '33', label: '33' },
-    ];
-
-    const secondaryEnergyOptions: FilterOption[] = Array.from({ length: 31 }, (_, i) => ({
-        id: i + 1,
-        label: (i + 1).toString()
-    }));
-
-    const earthYearOptions: FilterOption[] = EARTH_SIGNS.map(sign => ({
-        id: sign.id,
-        label: t(sign.name),
-        emoji: sign.emoji
-    }));
-
-    const skySignOptions: FilterOption[] = WESTERN_SIGNS.map(sign => ({
-        id: sign.name,
-        label: t(sign.name),
-        emoji: sign.emoji
-    }));
-
-    const handleSearch = (e: React.FormEvent) => {
-        e.preventDefault();
-        setActiveModal(null);
-        setSearched(true);
-        setResults([]);
-        setDateError('');
-
-        // Year is required on both sides; Day and Month are optional
-        const sYStr = startYear.trim();
-        const eYStr = endYear.trim();
-
-        if (!sYStr || !eYStr) {
-            setDateError(
-                language === 'fr' 
-                    ? 'Veuillez au minimum renseigner les années de début et de fin.' 
-                    : 'Please at least enter the start and finish years.'
-            );
-            return;
-        }
-
-        const sY = parseInt(sYStr, 10);
-        const eY = parseInt(eYStr, 10);
-
-        if (isNaN(sY) || isNaN(eY)) {
-            setDateError(
-                language === 'fr' 
-                    ? 'Veuillez entrer une année valide (ex: 2024).' 
-                    : 'Please enter valid years (e.g., 2024).'
-            );
-            return;
-        }
-
-        // Helper to get days in month supporting leap years and negative/BC years
-        const getDaysInMonth = (y: number, m: number): number => {
-            if (m === 2) {
-                const isLeap = ((y % 4) + 4) % 4 === 0 && (((y % 100) + 100) % 100 !== 0 || ((y % 400) + 400) % 400 === 0);
-                return isLeap ? 29 : 28;
-            }
-            if ([4, 6, 9, 11].includes(m)) return 30;
-            return 31;
-        };
-
-        // Parse start month/day or default to full range
-        const sMStr = startMonth.trim();
-        const sDStr = startDay.trim();
-        let sM = sMStr ? parseInt(sMStr, 10) : 1;
-        if (sMStr && (isNaN(sM) || sM < 1 || sM > 12)) {
-            setDateError(language === 'fr' ? 'Le mois de début doit être compris entre 1 et 12.' : 'Start month must be between 1 and 12.');
-            return;
-        }
-        let sD = sDStr ? parseInt(sDStr, 10) : 1;
-        if (sDStr && (isNaN(sD) || sD < 1 || sD > 31)) {
-            setDateError(language === 'fr' ? 'Le jour de début doit être compris entre 1 et 31.' : 'Start day must be between 1 and 31.');
-            return;
-        }
-
-        // Parse finish month/day or default to end of period
-        const eMStr = endMonth.trim();
-        const eDStr = endDay.trim();
-        let eM = eMStr ? parseInt(eMStr, 10) : 12;
-        if (eMStr && (isNaN(eM) || eM < 1 || eM > 12)) {
-            setDateError(language === 'fr' ? 'Le mois de fin doit être compris entre 1 et 12.' : 'Finish month must be between 1 and 12.');
-            return;
-        }
-        let eD = eDStr ? parseInt(eDStr, 10) : getDaysInMonth(eY, eM);
-        if (eDStr && (isNaN(eD) || eD < 1 || eD > 31)) {
-            setDateError(language === 'fr' ? 'Le jour de fin doit être compris entre 1 et 31.' : 'Finish day must be between 1 and 31.');
-            return;
-        }
-
-        let startY = sY, startM = sM, startD = Math.min(sD, getDaysInMonth(sY, sM));
-        let endYVal = eY, endMVal = eM, endDVal = Math.min(eD, getDaysInMonth(eY, eM));
-
-        // Sort chronologically if user entered start > finish
-        const isAfter = (y1: number, m1: number, d1: number, y2: number, m2: number, d2: number) => {
-            if (y1 !== y2) return y1 > y2;
-            if (m1 !== m2) return m1 > m2;
-            return d1 > d2;
-        };
-
-        if (isAfter(startY, startM, startD, endYVal, endMVal, endDVal)) {
-            [startY, endYVal] = [endYVal, startY];
-            [startM, endMVal] = [endMVal, startM];
-            [startD, endDVal] = [endDVal, startD];
-        }
-
-        // Cap range to max 100 years per search to ensure high performance
-        const maxRange = 100;
-        if (endYVal - startY > maxRange) {
-            endYVal = startY + maxRange;
-            setDateError(language === 'fr' ? `Plage limitée à 100 ans (${startY} à ${endYVal}) pour les performances.` : `Range limited to 100 years (${startY} to ${endYVal}) for performance.`);
-        }
-
-        const matches: DateResult[] = [];
-        const maxMatches = 250;
-
-        for (let y = startY; y <= endYVal; y++) {
-            const mStart = (y === startY) ? startM : 1;
-            const mEnd = (y === endYVal) ? endMVal : 12;
-
-            for (let m = mStart; m <= mEnd; m++) {
-                const maxD = getDaysInMonth(y, m);
-                const dStart = (y === startY && m === startM) ? startD : 1;
-                const dEnd = (y === endYVal && m === endMVal) ? Math.min(endDVal, maxD) : maxD;
-
-                for (let d = dStart; d <= dEnd; d++) {
-                    let isValid = true;
-
-                    const { lifepath, lifepathNumber, unreduced } = calculateLifePath(m, d, y);
-                    const dayReduced = reduceNumber(d);
-                    const earthSign = getEarthSign(y, m, d);
-                    const skySign = getWesternSign(m, d);
-
-                    // 1. Life Path Filter (Multi-select)
-                    if (selectedLifePaths.length > 0) {
-                        const matchLp = selectedLifePaths.some(lpStr => {
-                            const val = parseInt(lpStr, 10);
-                            if ([13, 24, 28, 31].includes(val)) {
-                                return unreduced === val;
-                            } else {
-                                return lifepathNumber === val;
-                            }
-                        });
-                        if (!matchLp) isValid = false;
+            const stored = localStorage.getItem('latestSearchedProfile');
+            if (stored) {
+                const latest = JSON.parse(stored);
+                const targetD = parseInt(String(latest.day), 10);
+                const targetM = parseInt(String(latest.month), 10);
+                const targetY = parseInt(String(latest.year), 10);
+                const isMatch = latest.isExactDateUnknown
+                    ? (py === targetY)
+                    : (pd === targetD && pm === targetM && py === targetY);
+                if (isMatch) {
+                    if (!name && latest.name) {
+                        name = latest.name;
                     }
-
-                    // 2. Secondary Energy Filter (Multi-select 1-31)
-                    if (selectedSecondaryEnergies.length > 0) {
-                        if (!selectedSecondaryEnergies.includes(d)) {
-                            isValid = false;
-                        }
-                    }
-
-                    // 3. Earth Year Filter (Multi-select)
-                    if (selectedEarthYears.length > 0) {
-                        if (!selectedEarthYears.includes(earthSign.id)) {
-                            isValid = false;
-                        }
-                    }
-
-                    // 4. Sky Sign Filter (Multi-select)
-                    if (selectedSkySigns.length > 0) {
-                        if (!selectedSkySigns.includes(skySign.name)) {
-                            isValid = false;
-                        }
-                    }
-
-                    if (isValid) {
-                        const dateInstance = new Date(2000, m - 1, d);
-                        try {
-                            dateInstance.setFullYear(y);
-                        } catch {
-                            // Fallback for extreme dates
-                        }
-
-                        matches.push({
-                            dateObj: dateInstance,
-                            dateStr: language === 'fr'
-                                ? `${d.toString().padStart(2, '0')}/${m.toString().padStart(2, '0')}/${y}`
-                                : `${m.toString().padStart(2, '0')}/${d.toString().padStart(2, '0')}/${y}`,
-                            lifepath,
-                            unreduced,
-                            dayReduced,
-                            day: d,
-                            earthSign,
-                            skySign
-                        });
-
-                        if (matches.length >= maxMatches) break;
-                    }
+                } else {
+                    name = null;
                 }
-                if (matches.length >= maxMatches) break;
             }
-            if (matches.length >= maxMatches) break;
+        } catch {}
+
+        const { lifepath } = calculateLifePath(pm, pd, py);
+        const earthSign = getEarthSign(py, pm, pd);
+        return { month: pm, day: pd, year: py, lifepath, earthSign, name };
+    }, [profileMonth, profileDay, profileYear, profileName]);
+
+    const [searchQuery, setSearchQuery] = useState('');
+    const [activeCategory, setActiveCategory] = useState<CategoryId>('countries');
+    const [compatSection, setCompatSection] = useState<'compatible' | 'incompatible'>('compatible');
+    const [selectedSignName, setSelectedSignName] = useState<string>(EARTH_SIGNS[0].name);
+    const [activeIndicatorWidth, setActiveIndicatorWidth] = useState<number>(72);
+    const [activeFlatIndex, setActiveFlatIndex] = useState<number>(0);
+
+    const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+    const signScrollerRef = useRef<HTMLDivElement | null>(null);
+    const clickScrollTimerRef = useRef<number | null>(null);
+    const isClickScrollingRef = useRef<boolean>(false);
+    const isAdjustingLoopRef = useRef<boolean>(false);
+
+    const currentCategory = useMemo(
+        () => SEARCH_CATEGORIES.find((c) => c.id === activeCategory) || SEARCH_CATEGORIES[0],
+        [activeCategory]
+    );
+
+    const groupedBySign = useMemo(() => {
+        const q = normalizeSearchText(searchQuery);
+
+        const filtered = currentCategory.items.filter((item) => {
+            if (!q) return true;
+
+            const displayName = item.isFlag ? t(item.name) : item.name;
+            const nameMatch =
+                normalizeSearchText(item.name).includes(q) ||
+                normalizeSearchText(displayName).includes(q);
+            const aliasMatch = item.aliases?.some((a) => normalizeSearchText(a).includes(q));
+            const yearMatch = item.year ? String(item.year).includes(q) : false;
+
+            const signObj = EARTH_SIGNS.find((s) => s.name === item.earthSign);
+            const signEnMatch = signObj ? normalizeSearchText(signObj.name).includes(q) : false;
+            const signFrMatch = signObj ? normalizeSearchText(t(signObj.name)).includes(q) : false;
+
+            return nameMatch || aliasMatch || yearMatch || signEnMatch || signFrMatch;
+        });
+
+        return EARTH_SIGNS.map((sign) => {
+            const items = filtered
+                .filter((item) => item.earthSign === sign.name)
+                .sort((a, b) => {
+                    const nameA = a.isFlag ? t(a.name) : a.name;
+                    const nameB = b.isFlag ? t(b.name) : b.name;
+                    return nameA.localeCompare(nameB);
+                });
+            return { sign, items };
+        }).filter((group) => group.items.length > 0);
+    }, [currentCategory, searchQuery, t]);
+
+    const shouldLoop = groupedBySign.length > 1;
+    const loopedGroups = useMemo(() => {
+        if (!shouldLoop) return groupedBySign;
+        return [...groupedBySign, ...groupedBySign, ...groupedBySign];
+    }, [groupedBySign, shouldLoop]);
+
+    // Ensure selectedSignName points to an available group when filtering or switching categories
+    useEffect(() => {
+        if (groupedBySign.length === 0) return;
+        const stillExists = groupedBySign.some((g) => g.sign.name === selectedSignName);
+        if (!stillExists) {
+            setSelectedSignName(groupedBySign[0].sign.name);
+        }
+    }, [groupedBySign, selectedSignName]);
+
+    const activeGroup = useMemo(
+        () =>
+            groupedBySign.find((g) => g.sign.name === selectedSignName) ||
+            groupedBySign[0] ||
+            null,
+        [groupedBySign, selectedSignName]
+    );
+
+    const filteredItems = useMemo(
+        () => groupedBySign.flatMap((g) => g.items),
+        [groupedBySign]
+    );
+
+    const compatGroups = useMemo(() => {
+        if (!exportedProfile) return { compatible: [], incompatible: [] };
+
+        type CompatEntry = { item: DirectoryItem; signObj: ZodiacSign; compat: Compatibility };
+        const compatible: CompatEntry[] = [];
+        const incompatible: CompatEntry[] = [];
+
+        for (const item of filteredItems) {
+            const signObj = EARTH_SIGNS.find((s) => s.name === item.earthSign);
+            if (!signObj) continue;
+            const compat = checkEarthSignCompatibility(exportedProfile.earthSign, signObj);
+            if (compat === 'Same' || compat === 'Friend' || compat === 'Soulmate') {
+                compatible.push({ item, signObj, compat });
+            } else if (compat === 'Enemy') {
+                incompatible.push({ item, signObj, compat });
+            }
         }
 
-        setResults(matches);
-    };
+        const sortByName = (a: CompatEntry, b: CompatEntry) => {
+            const nameA = a.item.isFlag ? t(a.item.name) : a.item.name;
+            const nameB = b.item.isFlag ? t(b.item.name) : b.item.name;
+            return nameA.localeCompare(nameB);
+        };
 
-    // Helper to render a trigger box on the page
-    const renderFilterBox = (
-        title: string,
-        modalKey: ModalType,
-        selectedIds: (string | number)[],
-        optionsList: FilterOption[],
-        onClear: () => void,
-        onRemoveItem: (id: string | number) => void
-    ) => {
-        const isSelected = selectedIds.length > 0;
+        compatible.sort(sortByName);
+        incompatible.sort(sortByName);
 
-        return (
-            <div style={{ position: 'relative' }}>
-                <label style={{ 
-                    fontWeight: 600, 
-                    color: 'var(--text-secondary)', 
-                    fontSize: '0.8rem', 
-                    textTransform: 'uppercase', 
-                    letterSpacing: '0.04em', 
-                    marginBottom: '6px', 
-                    display: 'block' 
-                }}>
-                    {title} {isSelected ? `(${selectedIds.length})` : ''}
-                </label>
+        return { compatible, incompatible };
+    }, [exportedProfile, filteredItems, t]);
 
-                <div
-                    onClick={() => setActiveModal(modalKey)}
-                    style={{
-                        background: 'var(--bg-secondary)',
-                        border: isSelected ? '1px solid var(--accent-gold)' : '1px solid var(--border-color)',
-                        borderRadius: 'var(--radius-md)',
-                        padding: '8px 12px',
-                        minHeight: '48px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        transition: 'border-color 0.2s, box-shadow 0.2s',
-                        boxShadow: isSelected ? '0 0 8px rgba(212, 175, 55, 0.15)' : 'none'
-                    }}
-                >
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', flex: 1, alignItems: 'center' }}>
-                        {!isSelected ? (
-                            <span style={{ fontSize: '0.85rem', color: 'var(--text-tertiary)', fontStyle: 'italic' }}>
-                                {language === 'fr' ? 'Tous (aucun filtre)' : 'All (no filter)'}
-                            </span>
-                        ) : (
-                            selectedIds.map(id => {
-                                const opt = optionsList.find(o => o.id === id);
-                                if (!opt) return null;
-                                return (
-                                    <span
-                                        key={id}
-                                        style={{
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '4px',
-                                            background: 'var(--bg-main)',
-                                            border: '1px solid var(--border-color)',
-                                            borderRadius: 'var(--radius-sm)',
-                                            padding: '2px 8px',
-                                            fontSize: '0.78rem',
-                                            fontWeight: 600,
-                                            color: 'var(--text-main)',
-                                            boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                                        }}
-                                    >
-                                        {opt.emoji && <span>{opt.emoji}</span>}
-                                        <span>{opt.label}</span>
-                                        <span
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                onRemoveItem(id);
-                                            }}
-                                            title={language === 'fr' ? 'Retirer' : 'Remove'}
-                                            style={{
-                                                cursor: 'pointer',
-                                                color: 'var(--text-tertiary)',
-                                                marginLeft: '3px',
-                                                fontSize: '0.75rem',
-                                                fontWeight: 700
-                                            }}
-                                        >
-                                            ✕
-                                        </span>
-                                    </span>
-                                );
-                            })
-                        )}
-                    </div>
+    const displayedEntries = useMemo(() => {
+        if (exportedProfile) {
+            return compatSection === 'compatible' ? compatGroups.compatible : compatGroups.incompatible;
+        }
+        if (!activeGroup) return [];
+        return activeGroup.items.map((item) => ({
+            item,
+            signObj: activeGroup.sign,
+            compat: null as Compatibility | null,
+        }));
+    }, [exportedProfile, compatSection, compatGroups, activeGroup]);
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                        {isSelected && (
-                            <button
-                                type="button"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    onClear();
-                                }}
-                                title={language === 'fr' ? 'Tout effacer' : 'Clear all'}
-                                style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    color: 'var(--text-tertiary)',
-                                    cursor: 'pointer',
-                                    padding: '2px 4px',
-                                    fontSize: '0.8rem'
-                                }}
-                            >
-                                ✕
-                            </button>
-                        )}
-                        <span style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)' }}>▼</span>
-                    </div>
-                </div>
-            </div>
+    const getCycleWidth = useCallback(() => {
+        if (!shouldLoop) return 0;
+        const n = groupedBySign.length;
+        const first0 = itemRefs.current[0];
+        const first1 = itemRefs.current[n];
+        if (first0 && first1) {
+            return first1.offsetLeft - first0.offsetLeft;
+        }
+        return 0;
+    }, [groupedBySign.length, shouldLoop]);
+
+    // Position scroller at the middle copy on mount / category / filter change
+    useEffect(() => {
+        const scroller = signScrollerRef.current;
+        if (!scroller || groupedBySign.length === 0) return;
+
+        const targetSignIdx = Math.max(
+            0,
+            groupedBySign.findIndex((g) => g.sign.name === (activeGroup?.sign.name || ''))
         );
-    };
+        const flatIdx = shouldLoop ? groupedBySign.length + targetSignIdx : targetSignIdx;
+        const btn = itemRefs.current[flatIdx];
+        if (btn) {
+            isAdjustingLoopRef.current = true;
+            scroller.scrollLeft = btn.offsetLeft - LEFT_ANCHOR_OFFSET;
+            setActiveFlatIndex(flatIdx);
+            setActiveIndicatorWidth(btn.offsetWidth);
+            requestAnimationFrame(() => {
+                isAdjustingLoopRef.current = false;
+            });
+        }
+    }, [activeCategory, groupedBySign.length, shouldLoop, language]);
 
-    // Helper to get active modal configuration
-    const getActiveModalConfig = () => {
-        if (!activeModal) return null;
-        switch (activeModal) {
-            case 'lifepath':
-                return {
-                    title: t('Life Path'),
-                    options: lifepathOptions,
-                    selected: selectedLifePaths,
-                    onChange: (sel: (string | number)[]) => setSelectedLifePaths(sel as string[]),
-                    gridColumns: 3
-                };
-            case 'secondary':
-                return {
-                    title: t('Secondary Energy'),
-                    options: secondaryEnergyOptions,
-                    selected: selectedSecondaryEnergies,
-                    onChange: (sel: (string | number)[]) => setSelectedSecondaryEnergies(sel as number[]),
-                    gridColumns: 6
-                };
-            case 'earthYear':
-                return {
-                    title: t('Earth Year'),
-                    options: earthYearOptions,
-                    selected: selectedEarthYears,
-                    onChange: (sel: (string | number)[]) => setSelectedEarthYears(sel as number[]),
-                    gridColumns: 2
-                };
-            case 'skySign':
-                return {
-                    title: t('Sky Sign'),
-                    options: skySignOptions,
-                    selected: selectedSkySigns,
-                    onChange: (sel: (string | number)[]) => setSelectedSkySigns(sel as string[]),
-                    gridColumns: 2
-                };
+    useEffect(() => {
+        const btn = itemRefs.current[activeFlatIndex];
+        if (btn) {
+            setActiveIndicatorWidth(btn.offsetWidth);
+        }
+    }, [activeFlatIndex, language, groupedBySign.length]);
+
+    const normalizeScrollToMiddle = useCallback(() => {
+        const scroller = signScrollerRef.current;
+        if (!scroller || !shouldLoop) return;
+        const cycleW = getCycleWidth();
+        if (cycleW <= 0) return;
+
+        if (scroller.scrollLeft < cycleW * 0.5) {
+            isAdjustingLoopRef.current = true;
+            scroller.scrollLeft += cycleW;
+            setActiveFlatIndex((prev) => prev + groupedBySign.length);
+            requestAnimationFrame(() => {
+                isAdjustingLoopRef.current = false;
+            });
+        } else if (scroller.scrollLeft >= cycleW * 1.5) {
+            isAdjustingLoopRef.current = true;
+            scroller.scrollLeft -= cycleW;
+            setActiveFlatIndex((prev) => prev - groupedBySign.length);
+            requestAnimationFrame(() => {
+                isAdjustingLoopRef.current = false;
+            });
+        }
+    }, [getCycleWidth, groupedBySign.length, shouldLoop]);
+
+    const handleSelectSign = (flatIdx: number, signName: string) => {
+        setSelectedSignName(signName);
+        setActiveFlatIndex(flatIdx);
+        const btn = itemRefs.current[flatIdx];
+        const scroller = signScrollerRef.current;
+        if (btn && scroller) {
+            isClickScrollingRef.current = true;
+            if (clickScrollTimerRef.current) {
+                window.clearTimeout(clickScrollTimerRef.current);
+            }
+            scroller.scrollTo({
+                left: btn.offsetLeft - LEFT_ANCHOR_OFFSET,
+                behavior: 'smooth',
+            });
+            clickScrollTimerRef.current = window.setTimeout(() => {
+                isClickScrollingRef.current = false;
+                normalizeScrollToMiddle();
+            }, 480);
         }
     };
 
-    const modalConfig = getActiveModalConfig();
+    const handleSignScroll = () => {
+        if (isAdjustingLoopRef.current || isClickScrollingRef.current) return;
+        const scroller = signScrollerRef.current;
+        if (!scroller || loopedGroups.length === 0) return;
+
+        // Wrap seamlessly when crossing into prefix/suffix copies
+        if (shouldLoop) {
+            const cycleW = getCycleWidth();
+            if (cycleW > 0) {
+                if (scroller.scrollLeft < cycleW * 0.5) {
+                    isAdjustingLoopRef.current = true;
+                    scroller.scrollLeft += cycleW;
+                    requestAnimationFrame(() => {
+                        isAdjustingLoopRef.current = false;
+                    });
+                } else if (scroller.scrollLeft >= cycleW * 1.5) {
+                    isAdjustingLoopRef.current = true;
+                    scroller.scrollLeft -= cycleW;
+                    requestAnimationFrame(() => {
+                        isAdjustingLoopRef.current = false;
+                    });
+                }
+            }
+        }
+
+        const anchorLeft = scroller.scrollLeft + LEFT_ANCHOR_OFFSET;
+        let closestFlatIdx = 0;
+        let minDist = Infinity;
+
+        for (let i = 0; i < loopedGroups.length; i++) {
+            const btn = itemRefs.current[i];
+            if (!btn) continue;
+            const dist = Math.abs(btn.offsetLeft - anchorLeft);
+            if (dist < minDist) {
+                minDist = dist;
+                closestFlatIdx = i;
+            }
+        }
+
+        setActiveFlatIndex(closestFlatIdx);
+        const closestName = loopedGroups[closestFlatIdx]?.sign.name;
+        if (closestName && closestName !== selectedSignName) {
+            setSelectedSignName(closestName);
+        }
+    };
+
+    const isDark = theme === 'dark';
 
     return (
-        <div className="animate-fade-in" style={{ maxWidth: '940px', margin: '0 auto', padding: '0 var(--spacing-md) var(--spacing-2xl)' }}>
-            
-            {/* Header section with esoteric aesthetic */}
-            <div style={{ textAlign: 'center', marginBottom: 'clamp(20px, 4vw, var(--spacing-2xl))', position: 'relative' }}>
-                <h1 style={{ 
-                    fontSize: 'clamp(1.65rem, 5vw, 2.5rem)', 
-                    fontWeight: 800, 
-                    letterSpacing: '-0.03em', 
-                    background: 'linear-gradient(135deg, var(--text-main) 30%, var(--accent-gold) 100%)',
-                    WebkitBackgroundClip: 'text',
-                    WebkitTextFillColor: 'transparent',
-                    marginBottom: 'var(--spacing-xs)'
-                }}>
-                    {t('Date Finder & Equation')}
+        <div
+            className="animate-fade-in"
+            style={{
+                maxWidth: '960px',
+                margin: '0 auto',
+                padding: '0 var(--spacing-sm) var(--spacing-2xl)',
+            }}
+        >
+            {/* Page Header */}
+            <div style={{ textAlign: 'left', marginBottom: 'var(--spacing-lg)' }}>
+                <h1
+                    style={{
+                        fontSize: 'clamp(1.6rem, 4.5vw, 2.25rem)',
+                        fontWeight: 800,
+                        letterSpacing: '-0.03em',
+                        marginBottom: '6px',
+                    }}
+                >
+                    {t('Chinese Sign Directory')}
                 </h1>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 'clamp(0.88rem, 2.5vw, 1rem)', maxWidth: '560px', margin: '0 auto' }}>
-                    {language === 'en'
-                        ? 'Find specific dates matching exact Numerology (Lifepath, Secondary Energy) and Astrology (Chinese Year, Sky Sign) filters within a designated timeframe.'
-                        : 'Trouvez des dates spécifiques selon les filtres précis de Numérologie (Chemin de vie, Énergie secondaire) et d\'Astrologie (Année chinoise, Signe du ciel).'
-                    }
+                <p
+                    style={{
+                        color: 'var(--text-secondary)',
+                        fontSize: 'clamp(0.88rem, 2.3vw, 0.96rem)',
+                        maxWidth: '540px',
+                        margin: 0,
+                    }}
+                >
+                    {t('Discover the founding Chinese zodiac year of countries and brands.')}
                 </p>
-                <div style={{ 
-                    width: '60px', 
-                    height: '3px', 
-                    background: 'linear-gradient(90deg, var(--accent-gold), var(--accent-purple))', 
-                    margin: 'var(--spacing-md) auto 0',
-                    borderRadius: 'var(--radius-full)'
-                }} />
             </div>
 
-            {/* Parameters Form Card */}
-            <div className="card" style={{ 
-                border: '1px solid var(--border-color)',
-                boxShadow: 'var(--shadow-md)',
-                borderRadius: 'var(--radius-lg)',
-                padding: 'clamp(14px, 4vw, var(--spacing-xl))',
-                background: 'var(--bg-main)',
-                overflow: 'visible',
-                position: 'relative',
-                marginBottom: 'var(--spacing-2xl)'
-            }}>
-
-
-                <form onSubmit={handleSearch} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spacing-xl)' }}>
-                    
-                    {/* SECTION 1: Date Range Selection */}
-                    <div>
-                        <div style={{ 
-                            fontSize: '0.85rem', 
-                            fontWeight: 700, 
-                            textTransform: 'uppercase', 
-                            letterSpacing: '0.08em', 
-                            color: 'var(--accent-gold)', 
-                            marginBottom: 'var(--spacing-md)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px'
-                        }}>
-                            <span>📅</span>
-                            <span>{language === 'fr' ? 'Période de Recherche' : 'Search Date Range'}</span>
-                        </div>
-
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 'var(--spacing-lg)' }}>
-                            
-                            {/* Start Date Box */}
-                            <div style={{ 
-                                background: 'var(--bg-secondary)', 
-                                padding: 'var(--spacing-md)', 
-                                borderRadius: 'var(--radius-md)',
-                                border: '1px solid var(--border-color)' 
-                            }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                    <label style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: '0.9rem' }}>
-                                        {t('Start Date')}
-                                    </label>
-                                    <button
-                                        type="button"
-                                        onClick={resetStartDateToToday}
-                                        style={{
-                                            background: 'transparent',
-                                            border: '1px solid var(--border-color)',
-                                            borderRadius: 'var(--radius-sm)',
-                                            padding: '2px 8px',
-                                            fontSize: '0.75rem',
-                                            color: 'var(--text-secondary)',
-                                            cursor: 'pointer',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: '4px'
-                                        }}
-                                        title={language === 'fr' ? 'Remplir avec la date du jour' : 'Set to current date'}
-                                    >
-                                        <span>🔄</span> {language === 'fr' ? "Aujourd'hui" : 'Today'}
-                                    </button>
-                                </div>
-                                <div style={{ display: 'flex', gap: '8px' }}>
-                                    <div style={{ flex: 1 }}>
-                                        <label style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '2px' }}>
-                                            {t('Day')}
-                                        </label>
-                                        <input
-                                            type="text"
-                                            inputMode="numeric"
-                                            value={startDay}
-                                            onChange={e => {
-                                                const v = e.target.value;
-                                                if (v === '' || /^\d{1,2}$/.test(v)) setStartDay(v);
-                                            }}
-                                            onFocus={e => e.target.select()}
-                                            placeholder="JJ"
-                                            className="input-field"
-                                            style={{ width: '100%', padding: '8px 10px', textAlign: 'center', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
-                                        />
-                                    </div>
-                                    <div style={{ flex: 1 }}>
-                                        <label style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '2px' }}>
-                                            {t('Month')}
-                                        </label>
-                                        <input
-                                            type="text"
-                                            inputMode="numeric"
-                                            value={startMonth}
-                                            onChange={e => {
-                                                const v = e.target.value;
-                                                if (v === '' || /^\d{1,2}$/.test(v)) setStartMonth(v);
-                                            }}
-                                            onFocus={e => e.target.select()}
-                                            placeholder="MM"
-                                            className="input-field"
-                                            style={{ width: '100%', padding: '8px 10px', textAlign: 'center', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
-                                        />
-                                    </div>
-                                    <div style={{ flex: 1.5 }}>
-                                        <label style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '2px' }}>
-                                            {t('Year')}
-                                        </label>
-                                        <input
-                                            type="text"
-                                            inputMode="numeric"
-                                            value={startYear}
-                                            onChange={e => {
-                                                const v = e.target.value;
-                                                if (v === '' || v === '-' || /^-?\d*$/.test(v)) setStartYear(v);
-                                            }}
-                                            onFocus={e => e.target.select()}
-                                            placeholder="AAAA"
-                                            className="input-field"
-                                            style={{ width: '100%', padding: '8px 10px', textAlign: 'center', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
-                                        />
-                                    </div>
-                                </div>
+            {/* 1. Exported Profile Banner */}
+            {exportedProfile && (
+                <div
+                    onClick={() => navigate('/')}
+                    title={language === 'fr' ? 'Cliquer pour changer de profil' : 'Click to change profile'}
+                    className="exported-profile-banner"
+                    style={{ marginBottom: 'var(--spacing-md)' }}
+                    onMouseEnter={(e) => {
+                        e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.35)';
+                        e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)';
+                    }}
+                    onMouseLeave={(e) => {
+                        e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.16)';
+                        e.currentTarget.style.background = 'rgba(255, 255, 255, 0.03)';
+                    }}
+                >
+                    {exportedProfile.name ? (
+                        <div className="exported-profile-item" style={{ maxWidth: '170px', overflow: 'hidden' }}>
+                            <span className="exported-profile-label">
+                                {language === 'fr' ? 'PROFIL' : 'PROFILE'}
+                            </span>
+                            <div className="exported-profile-stat-val" style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={exportedProfile.name}>
+                                {exportedProfile.name}
                             </div>
-
-                            {/* Finish Date Box */}
-                            <div style={{ 
-                                background: 'var(--bg-secondary)', 
-                                padding: 'var(--spacing-md)', 
-                                borderRadius: 'var(--radius-md)',
-                                border: '1px solid var(--border-color)' 
-                            }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                                    <label style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: '0.9rem' }}>
-                                        {t('Finish Date')}
-                                    </label>
-                                </div>
-                                <div style={{ display: 'flex', gap: '8px' }}>
-                                    <div style={{ flex: 1 }}>
-                                        <label style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '2px' }}>
-                                            {t('Day')}
-                                        </label>
-                                        <input
-                                            type="text"
-                                            inputMode="numeric"
-                                            value={endDay}
-                                            onChange={e => {
-                                                const v = e.target.value;
-                                                if (v === '' || /^\d{1,2}$/.test(v)) setEndDay(v);
-                                            }}
-                                            onFocus={e => e.target.select()}
-                                            placeholder="JJ"
-                                            className="input-field"
-                                            style={{ width: '100%', padding: '8px 10px', textAlign: 'center', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
-                                        />
-                                    </div>
-                                    <div style={{ flex: 1 }}>
-                                        <label style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '2px' }}>
-                                            {t('Month')}
-                                        </label>
-                                        <input
-                                            type="text"
-                                            inputMode="numeric"
-                                            value={endMonth}
-                                            onChange={e => {
-                                                const v = e.target.value;
-                                                if (v === '' || /^\d{1,2}$/.test(v)) setEndMonth(v);
-                                            }}
-                                            onFocus={e => e.target.select()}
-                                            placeholder="MM"
-                                            className="input-field"
-                                            style={{ width: '100%', padding: '8px 10px', textAlign: 'center', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
-                                        />
-                                    </div>
-                                    <div style={{ flex: 1.5 }}>
-                                        <label style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '2px' }}>
-                                            {t('Year')}
-                                        </label>
-                                        <input
-                                            type="text"
-                                            inputMode="numeric"
-                                            value={endYear}
-                                            onChange={e => {
-                                                const v = e.target.value;
-                                                if (v === '' || v === '-' || /^-?\d*$/.test(v)) setEndYear(v);
-                                            }}
-                                            onFocus={e => e.target.select()}
-                                            placeholder="AAAA"
-                                            className="input-field"
-                                            style={{ width: '100%', padding: '8px 10px', textAlign: 'center', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)' }}
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-
                         </div>
-                    </div>
-
-                    {dateError && (
-                        <div style={{
-                            padding: '10px 14px',
-                            borderRadius: 'var(--radius-md)',
-                            background: 'rgba(239, 68, 68, 0.12)',
-                            border: '1px solid rgba(239, 68, 68, 0.3)',
-                            color: 'var(--accent-red, #ef4444)',
-                            fontSize: '0.875rem',
-                            fontWeight: 500
-                        }}>
-                            {dateError}
+                    ) : (
+                        <div className="exported-profile-item">
+                            <span className="exported-profile-label">
+                                {language === 'fr' ? 'DATE DE NAISSANCE' : 'BIRTH DATE'}
+                            </span>
+                            <div className="exported-profile-date">
+                                <span style={{ fontSize: '15px', lineHeight: 1, display: 'inline-flex', alignItems: 'center' }}>🗓️</span>
+                                <span>
+                                    {(() => {
+                                        try {
+                                            return new Date(exportedProfile.year, exportedProfile.month - 1, exportedProfile.day).toLocaleDateString(language === 'fr' ? 'fr-FR' : 'en-US', {
+                                                day: 'numeric',
+                                                month: 'short',
+                                                year: 'numeric'
+                                            });
+                                        } catch {
+                                            return `${exportedProfile.day}/${exportedProfile.month}/${exportedProfile.year}`;
+                                        }
+                                    })()}
+                                </span>
+                            </div>
                         </div>
                     )}
 
-                    {/* SECTION 2: Search Filters with Mixing Board Icon */}
-                    <div>
-                        <div style={{ 
-                            display: 'flex', 
-                            justifyContent: 'space-between', 
-                            alignItems: 'center',
-                            marginBottom: 'var(--spacing-md)' 
-                        }}>
-                            <div style={{ 
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '10px'
-                            }}>
-                                {/* Equalizer / Mixing board Icon */}
-                                <span style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    width: '32px',
-                                    height: '32px',
-                                    borderRadius: '8px',
-                                    background: 'linear-gradient(135deg, rgba(212,175,55,0.2), rgba(168,85,247,0.2))',
-                                    border: '1px solid rgba(212,175,55,0.3)',
-                                    color: 'var(--accent-gold)'
-                                }}>
-                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                        <line x1="4" y1="21" x2="4" y2="14"></line>
-                                        <line x1="4" y1="10" x2="4" y2="3"></line>
-                                        <line x1="12" y1="21" x2="12" y2="12"></line>
-                                        <line x1="12" y1="8" x2="12" y2="3"></line>
-                                        <line x1="20" y1="21" x2="20" y2="16"></line>
-                                        <line x1="20" y1="12" x2="20" y2="3"></line>
-                                        <line x1="1" y1="14" x2="7" y2="14"></line>
-                                        <line x1="9" y1="8" x2="15" y2="8"></line>
-                                        <line x1="17" y1="16" x2="23" y2="16"></line>
-                                    </svg>
-                                </span>
-                                <h2 style={{ 
-                                    fontSize: '1.05rem', 
-                                    fontWeight: 800, 
-                                    textTransform: 'uppercase', 
-                                    letterSpacing: '0.06em', 
-                                    color: 'var(--text-main)',
-                                    margin: 0
-                                }}>
-                                    {t('Search Filters')}
-                                </h2>
-                            </div>
-
-                            {totalFiltersActive > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={resetAllFilters}
-                                    style={{
-                                        background: 'transparent',
-                                        border: 'none',
-                                        color: 'var(--accent-gold)',
-                                        fontSize: '0.82rem',
-                                        cursor: 'pointer',
-                                        fontWeight: 600,
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '4px'
-                                    }}
-                                >
-                                    <span>✕</span> {t('Reset Filters')} ({totalFiltersActive})
-                                </button>
-                            )}
-                        </div>
-
-                        {/* Interactive Multi-Select Filter Boxes */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 'var(--spacing-md)' }}>
-                            
-                            {/* 1. Life Path Box */}
-                            {renderFilterBox(
-                                t('Life Path'),
-                                'lifepath',
-                                selectedLifePaths,
-                                lifepathOptions,
-                                () => setSelectedLifePaths([]),
-                                (id) => setSelectedLifePaths(selectedLifePaths.filter(x => x !== id))
-                            )}
-
-                            {/* 2. Secondary Energy Box */}
-                            {renderFilterBox(
-                                t('Secondary Energy'),
-                                'secondary',
-                                selectedSecondaryEnergies,
-                                secondaryEnergyOptions,
-                                () => setSelectedSecondaryEnergies([]),
-                                (id) => setSelectedSecondaryEnergies(selectedSecondaryEnergies.filter(x => x !== id))
-                            )}
-
-                            {/* 3. Earth Year Box */}
-                            {renderFilterBox(
-                                t('Earth Year'),
-                                'earthYear',
-                                selectedEarthYears,
-                                earthYearOptions,
-                                () => setSelectedEarthYears([]),
-                                (id) => setSelectedEarthYears(selectedEarthYears.filter(x => x !== id))
-                            )}
-
-                            {/* 4. Sky Sign Box */}
-                            {renderFilterBox(
-                                t('Sky Sign'),
-                                'skySign',
-                                selectedSkySigns,
-                                skySignOptions,
-                                () => setSelectedSkySigns([]),
-                                (id) => setSelectedSkySigns(selectedSkySigns.filter(x => x !== id))
-                            )}
-
+                    <div className="exported-profile-item">
+                        <span className="exported-profile-label">
+                            {language === 'fr' ? 'CHEMIN DE VIE' : 'LIFE PATH'}
+                        </span>
+                        <div className="exported-profile-stat-val" style={{ fontSize: 'clamp(0.95rem, 2.5vw, 1.15rem)', fontWeight: 800 }}>
+                            {exportedProfile.lifepath}
                         </div>
                     </div>
 
-                    {/* Search Submit Button */}
-                    <button 
-                        type="submit" 
-                        style={{ 
-                            alignSelf: 'center', 
-                            width: '100%',
-                            maxWidth: '280px',
-                            padding: '12px 24px',
-                            fontSize: '1.05rem',
-                            fontWeight: 700,
-                            color: '#111111',
-                            background: '#ffffff',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: 'var(--radius-full)',
-                            boxShadow: 'var(--shadow-md)',
-                            transition: 'transform 0.2s, box-shadow 0.2s, background-color 0.2s',
-                            cursor: 'pointer',
-                            marginTop: 'var(--spacing-xs)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '8px'
-                        }}
-                        onMouseEnter={(e) => {
-                            e.currentTarget.style.transform = 'translateY(-2px)';
-                            e.currentTarget.style.boxShadow = 'var(--shadow-lg)';
-                            e.currentTarget.style.background = '#f9f9f9';
-                        }}
-                        onMouseLeave={(e) => {
-                            e.currentTarget.style.transform = 'translateY(0)';
-                            e.currentTarget.style.boxShadow = 'var(--shadow-md)';
-                            e.currentTarget.style.background = '#ffffff';
-                        }}
-                    >
-                        <span>🔍</span>
-                        <span>{t('Search Calendar')}</span>
-                    </button>
-                </form>
-            </div>
-
-            {/* Centralized Filter Modal rendered directly into document.body */}
-            {modalConfig && createPortal(
-                <div
-                    style={{
-                        position: 'fixed',
-                        top: 0,
-                        left: 0,
-                        width: '100vw',
-                        height: '100vh',
-                        backgroundColor: 'rgba(0, 0, 0, 0.75)',
-                        backdropFilter: 'blur(6px)',
-                        WebkitBackdropFilter: 'blur(6px)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        zIndex: 9999999,
-                        padding: '16px'
-                    }}
-                    onClick={() => setActiveModal(null)}
-                >
-                    <div
-                        style={{
-                            background: 'var(--bg-main)',
-                            border: '1px solid var(--border-color)',
-                            borderRadius: 'var(--radius-lg)',
-                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7)',
-                            width: '100%',
-                            maxWidth: modalConfig.gridColumns >= 6 ? '540px' : '480px',
-                            maxHeight: '85vh',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            overflow: 'hidden'
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        {/* Modal Header */}
-                        <div style={{
-                            padding: '14px 18px',
-                            borderBottom: '1px solid var(--border-color)',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            background: 'var(--bg-secondary)'
-                        }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <span style={{ fontSize: '1.15rem' }}>🎛️</span>
-                                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                                    {modalConfig.title}
-                                </h3>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setActiveModal(null)}
-                                style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    fontSize: '1.2rem',
-                                    cursor: 'pointer',
-                                    color: 'var(--text-secondary)',
-                                    padding: '4px'
-                                }}
-                            >
-                                ✕
-                            </button>
-                        </div>
-
-                        {/* Subheader / Action Bar */}
-                        <div style={{
-                            padding: '10px 18px',
-                            display: 'flex',
-                            justifyContent: 'flex-end',
-                            alignItems: 'center',
-                            borderBottom: '1px solid var(--border-color)',
-                            background: 'var(--bg-main)',
-                            fontSize: '0.85rem'
-                        }}>
-                            <button
-                                type="button"
-                                onClick={() => modalConfig.onChange([])}
-                                style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    color: 'var(--text-secondary)',
-                                    cursor: 'pointer',
-                                    fontSize: '0.82rem',
-                                    fontWeight: 600
-                                }}
-                            >
-                                {language === 'fr' ? 'Tout décocher' : 'Clear all'}
-                            </button>
-                        </div>
-
-                        {/* Checkbox Options Grid */}
-                        <div style={{
-                            padding: '16px',
-                            overflowY: 'auto',
-                            display: 'grid',
-                            gridTemplateColumns: modalConfig.gridColumns ? `repeat(${modalConfig.gridColumns}, 1fr)` : 'repeat(auto-fill, minmax(130px, 1fr))',
-                            gap: '8px'
-                        }}>
-                            {modalConfig.options.map(opt => {
-                                const selectedList = modalConfig.selected as (string | number)[];
-                                const isChecked = selectedList.includes(opt.id);
-                                return (
-                                    <div
-                                        key={opt.id}
-                                        onClick={() => {
-                                            if (isChecked) {
-                                                modalConfig.onChange(selectedList.filter(x => x !== opt.id));
-                                            } else {
-                                                modalConfig.onChange([...selectedList, opt.id]);
-                                            }
-                                        }}
-                                        style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: '8px',
-                                            padding: modalConfig.gridColumns >= 6 ? '10px 4px' : '9px 12px',
-                                            borderRadius: 'var(--radius-sm)',
-                                            border: isChecked ? '1px solid var(--accent-gold)' : '1px solid var(--border-color)',
-                                            background: isChecked 
-                                                ? (modalConfig.gridColumns >= 6 ? 'var(--accent-gold)' : 'rgba(212, 175, 55, 0.16)') 
-                                                : 'var(--bg-secondary)',
-                                            color: isChecked && modalConfig.gridColumns >= 6 ? '#111111' : undefined,
-                                            cursor: 'pointer',
-                                            transition: 'all 0.15s ease',
-                                            justifyContent: modalConfig.gridColumns >= 6 ? 'center' : 'flex-start',
-                                            userSelect: 'none'
-                                        }}
-                                    >
-                                        {modalConfig.gridColumns < 6 && (
-                                            <div style={{
-                                                width: '18px',
-                                                height: '18px',
-                                                borderRadius: '4px',
-                                                border: isChecked ? '2px solid var(--accent-gold)' : '2px solid var(--border-color)',
-                                                background: isChecked ? 'var(--accent-gold)' : 'transparent',
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                                color: '#111',
-                                                fontSize: '11px',
-                                                fontWeight: 800,
-                                                flexShrink: 0
-                                            }}>
-                                                {isChecked ? '✓' : ''}
-                                            </div>
-                                        )}
-                                        {opt.emoji && <span style={{ fontSize: '1.1rem', lineHeight: 1 }}>{opt.emoji}</span>}
-                                        <span style={{ 
-                                            fontSize: '0.88rem', 
-                                            fontWeight: isChecked ? 700 : 500,
-                                            color: (isChecked && modalConfig.gridColumns >= 6) ? '#111111' : (isChecked ? 'var(--text-main)' : 'var(--text-secondary)')
-                                        }}>
-                                            {opt.label}
-                                        </span>
-                                    </div>
-                                );
-                            })}
-                        </div>
-
-                        {/* Modal Footer */}
-                        <div style={{
-                            padding: '12px 18px',
-                            borderTop: '1px solid var(--border-color)',
-                            display: 'flex',
-                            justifyContent: 'flex-end',
-                            background: 'var(--bg-secondary)'
-                        }}>
-                            <button
-                                type="button"
-                                onClick={() => setActiveModal(null)}
-                                style={{
-                                    padding: '8px 22px',
-                                    borderRadius: 'var(--radius-full)',
-                                    background: 'var(--text-main)',
-                                    color: 'var(--bg-main)',
-                                    fontWeight: 700,
-                                    fontSize: '0.9rem',
-                                    border: 'none',
-                                    cursor: 'pointer',
-                                    boxShadow: 'var(--shadow-sm)'
-                                }}
-                            >
-                                {language === 'fr' ? 'Fermer / Valider' : 'Done'} ({modalConfig.selected.length})
-                            </button>
+                    <div className="exported-profile-item">
+                        <span className="exported-profile-label">
+                            {language === 'fr' ? 'SIGNE DE TERRE' : 'EARTH SIGN'}
+                        </span>
+                        <div className="exported-profile-stat-val">
+                            <EarthSignEmoji sign={exportedProfile.earthSign} size={16} />
+                            <span>
+                                {t(exportedProfile.earthSign.name)}
+                            </span>
                         </div>
                     </div>
-                </div>,
-                document.body
+                </div>
             )}
 
-            {/* Results Section */}
-            {searched && (
-                <div className="animate-fade-in">
-                    <h3 style={{ fontSize: '1.3rem', fontWeight: 700, marginBottom: 'var(--spacing-lg)', display: 'flex', alignItems: 'center', gap: 'var(--spacing-xs)' }}>
-                        <span style={{ color: 'var(--accent-purple)' }}>✦</span> {t('Results')} ({results.length}{results.length >= 250 ? '+' : ''})
-                    </h3>
+            {/* 1b. Top Search Bar */}
+            <div
+                style={{
+                    position: 'relative',
+                    marginBottom: 'var(--spacing-md)',
+                }}
+            >
+                    <Search
+                        size={18}
+                        style={{
+                            position: 'absolute',
+                            left: '14px',
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            color: 'var(--text-tertiary)',
+                            pointerEvents: 'none',
+                        }}
+                    />
+                    <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder={t('Search brands, countries or signs...')}
+                        className="input-field"
+                        style={{
+                            width: '100%',
+                            padding: '12px 40px 12px 42px',
+                            fontSize: '0.98rem',
+                            borderRadius: 'var(--radius-lg)',
+                            background: 'var(--bg-main)',
+                            border: '1px solid var(--border-color)',
+                            boxShadow: 'var(--shadow-sm)',
+                        }}
+                    />
+                    {searchQuery && (
+                        <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            aria-label="Clear search"
+                            style={{
+                                position: 'absolute',
+                                right: '12px',
+                                top: '50%',
+                                transform: 'translateY(-50%)',
+                                color: 'var(--text-tertiary)',
+                                padding: '4px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            }}
+                        >
+                            <X size={16} />
+                        </button>
+                    )}
+                </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 250px), 1fr))', gap: 'var(--spacing-lg)' }}>
-                        {results.map((res, i) => (
-                            <div 
-                                key={i} 
-                                className="card animate-fade-in" 
-                                style={{ 
-                                    padding: 'var(--spacing-lg)', 
-                                    display: 'flex', 
-                                    flexDirection: 'column', 
-                                    alignItems: 'center', 
-                                    textAlign: 'center',
-                                    background: 'linear-gradient(135deg, var(--bg-main), var(--bg-secondary))',
-                                    border: '1px solid var(--border-color)',
-                                    boxShadow: 'var(--shadow-sm)',
+            {/* 2. Horizontally Ordered Category Boxes */}
+            <div
+                className="no-scrollbar"
+                style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexWrap: 'nowrap',
+                    overflowX: 'auto',
+                    gap: '10px',
+                    marginBottom: 'var(--spacing-md)',
+                }}
+            >
+                {SEARCH_CATEGORIES.map((cat) => {
+                    const Icon = cat.icon;
+                    const isActive = cat.id === activeCategory;
+                    return (
+                        <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setActiveCategory(cat.id)}
+                            style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                padding: '10px 16px',
+                                borderRadius: 'var(--radius-lg)',
+                                border: isActive
+                                    ? '1px solid var(--text-main)'
+                                    : '1px solid var(--border-color)',
+                                background: isActive ? 'var(--text-main)' : 'var(--bg-main)',
+                                color: isActive ? 'var(--bg-main)' : 'var(--text-main)',
+                                fontSize: '0.9rem',
+                                fontWeight: isActive ? 700 : 500,
+                                boxShadow: isActive ? 'var(--shadow-md)' : 'var(--shadow-sm)',
+                                transition: 'all 0.2s ease',
+                                flexShrink: 0,
+                                whiteSpace: 'nowrap',
+                            }}
+                        >
+                            <Icon size={16} strokeWidth={isActive ? 2.3 : 1.9} />
+                            <span>{t(cat.labelKey)}</span>
+                            <span
+                                style={{
+                                    fontSize: '0.75rem',
+                                    fontWeight: 600,
+                                    padding: '1px 7px',
+                                    borderRadius: 'var(--radius-full)',
+                                    background: isActive
+                                        ? isDark
+                                            ? 'rgba(18, 18, 18, 0.16)'
+                                            : 'rgba(255, 255, 255, 0.2)'
+                                        : 'var(--bg-tertiary)',
+                                    color: isActive ? 'var(--bg-main)' : 'var(--text-secondary)',
+                                }}
+                            >
+                                {cat.items.length}
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
+
+            {/* 3. Compatible / Incompatible Sections (when exported) OR 12-Sign Scroller */}
+            {exportedProfile ? (
+                <div
+                    style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '24px',
+                        marginBottom: 'var(--spacing-lg)',
+                        borderBottom: '1px solid var(--border-color)',
+                        paddingLeft: `${LEFT_ANCHOR_OFFSET}px`,
+                    }}
+                >
+                    {(['compatible', 'incompatible'] as const).map((section) => {
+                        const isSelected = compatSection === section;
+                        const count = section === 'compatible' ? compatGroups.compatible.length : compatGroups.incompatible.length;
+                        const accentColor = section === 'compatible' ? 'var(--accent-dark-green)' : 'var(--accent-red)';
+                        return (
+                            <button
+                                key={section}
+                                type="button"
+                                onClick={() => setCompatSection(section)}
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    padding: '6px 4px 10px',
+                                    marginBottom: '-1px',
+                                    background: 'transparent',
+                                    border: 'none',
+                                    borderBottom: isSelected ? `2px solid ${accentColor}` : '2px solid transparent',
+                                    color: isSelected ? accentColor : 'var(--text-secondary)',
+                                    fontSize: isSelected ? '1rem' : '0.92rem',
+                                    fontWeight: isSelected ? 700 : 500,
+                                    opacity: isSelected ? 1 : 0.65,
+                                    transition: 'opacity 0.2s ease, color 0.18s ease, border-color 0.2s ease',
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                <span>{t(section === 'compatible' ? 'Compatible' : 'Incompatible')}</span>
+                                <span
+                                    style={{
+                                        fontSize: '0.75rem',
+                                        fontWeight: 600,
+                                        color: isSelected ? accentColor : 'var(--text-tertiary)',
+                                    }}
+                                >
+                                    {count}
+                                </span>
+                            </button>
+                        );
+                    })}
+                </div>
+            ) : (
+                loopedGroups.length > 0 && (
+                    <div
+                        style={{
+                            position: 'relative',
+                            marginBottom: 'var(--spacing-lg)',
+                            borderBottom: '1px solid var(--border-color)',
+                        }}
+                    >
+                    {/* Fixed Left Underline Indicator */}
+                    <div
+                        aria-hidden="true"
+                        style={{
+                            position: 'absolute',
+                            left: `${LEFT_ANCHOR_OFFSET}px`,
+                            bottom: '-1px',
+                            height: '2px',
+                            width: `${activeIndicatorWidth}px`,
+                            background: 'var(--text-main)',
+                            transition: 'width 0.2s ease',
+                            zIndex: 2,
+                            pointerEvents: 'none',
+                        }}
+                    />
+
+                    <div
+                        ref={signScrollerRef}
+                        onScroll={handleSignScroll}
+                        className="no-scrollbar"
+                        style={{
+                            display: 'flex',
+                            alignItems: 'baseline',
+                            gap: '20px',
+                            overflowX: 'auto',
+                            WebkitOverflowScrolling: 'touch',
+                            scrollSnapType: 'x proximity',
+                            scrollPaddingLeft: `${LEFT_ANCHOR_OFFSET}px`,
+                            padding: `4px ${shouldLoop ? '16px' : '60%'} 10px ${LEFT_ANCHOR_OFFSET}px`,
+                            maskImage:
+                                'linear-gradient(to right, black 0%, black 52%, rgba(0,0,0,0.45) 82%, transparent 100%)',
+                            WebkitMaskImage:
+                                'linear-gradient(to right, black 0%, black 52%, rgba(0,0,0,0.45) 82%, transparent 100%)',
+                        }}
+                    >
+                        {loopedGroups.map(({ sign, items }, flatIdx) => {
+                            const isSelected = flatIdx === activeFlatIndex;
+                            const dist = Math.abs(flatIdx - activeFlatIndex);
+                            const itemOpacity = isSelected ? 1 : Math.max(0.35, 1 - dist * 0.15);
+
+                            return (
+                                <button
+                                    key={`${sign.id}-${flatIdx}`}
+                                    ref={(el) => {
+                                        itemRefs.current[flatIdx] = el;
+                                    }}
+                                    type="button"
+                                    onClick={() => handleSelectSign(flatIdx, sign.name)}
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '6px',
+                                        padding: '4px 4px',
+                                        background: 'transparent',
+                                        border: 'none',
+                                        color: isSelected
+                                            ? 'var(--text-main)'
+                                            : 'var(--text-secondary)',
+                                        fontSize: isSelected ? '1rem' : '0.92rem',
+                                        fontWeight: isSelected ? 700 : 500,
+                                        opacity: itemOpacity,
+                                        transition: 'opacity 0.2s ease, color 0.18s ease',
+                                        flexShrink: 0,
+                                        whiteSpace: 'nowrap',
+                                        scrollSnapAlign: 'start',
+                                    }}
+                                >
+                                    <EarthSignEmoji sign={sign} size={17} />
+                                    <span>{t(sign.name)}</span>
+                                    <span
+                                        style={{
+                                            fontSize: '0.75rem',
+                                            fontWeight: 500,
+                                            color: isSelected
+                                                ? 'var(--text-secondary)'
+                                                : 'var(--text-tertiary)',
+                                        }}
+                                    >
+                                        {items.length}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            ))}
+
+            {/* 4. Selected Sign / Compatibility Results Grid */}
+            {displayedEntries.length === 0 ? (
+                <div
+                    className="card"
+                    style={{
+                        textAlign: 'center',
+                        padding: 'var(--spacing-2xl) var(--spacing-md)',
+                        color: 'var(--text-secondary)',
+                    }}
+                >
+                    {t('No matching entries found.')}
+                </div>
+            ) : (
+                <div
+                    style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                        gap: 'clamp(10px, 2.5vw, 18px)',
+                    }}
+                >
+                    {displayedEntries.map(({ item, signObj, compat }) => {
+                        const displayName = item.isFlag ? t(item.name) : item.name;
+                        const foundedText = item.year
+                            ? `${t('Founded in')} ${item.year}`
+                            : t('Founding year unknown');
+                        const compatBorderColor = compat
+                            ? compat === 'Enemy'
+                                ? 'var(--accent-red)'
+                                : 'var(--accent-dark-green)'
+                            : null;
+                        const compatLabel = compat
+                            ? t(compat === 'Friend' ? 'Trine' : compat)
+                            : null;
+
+                        const fadeGradient = isDark
+                            ? 'linear-gradient(to top, rgba(18, 18, 18, 0.94) 0%, rgba(18, 18, 18, 0.72) 22%, rgba(18, 18, 18, 0.32) 38%, rgba(18, 18, 18, 0) 54%)'
+                            : 'linear-gradient(to top, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.72) 22%, rgba(255, 255, 255, 0.32) 38%, rgba(255, 255, 255, 0) 54%)';
+
+                        return (
+                            <div
+                                key={item.id}
+                                style={{
+                                    position: 'relative',
+                                    aspectRatio: '1 / 1',
+                                    width: '100%',
                                     borderRadius: 'var(--radius-lg)',
-                                    transition: 'transform 0.2s, box-shadow 0.2s, border-color 0.2s',
-                                    cursor: 'default',
+                                    border: compatBorderColor
+                                        ? `2px solid ${compatBorderColor}`
+                                        : '1px solid var(--border-color)',
+                                    background: 'var(--bg-main)',
+                                    boxShadow: 'var(--shadow-sm)',
+                                    overflow: 'hidden',
+                                    transition:
+                                        'transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease',
                                 }}
                                 onMouseEnter={(e) => {
-                                    e.currentTarget.style.transform = 'translateY(-3px)';
+                                    e.currentTarget.style.transform = 'translateY(-2px)';
                                     e.currentTarget.style.boxShadow = 'var(--shadow-md)';
-                                    e.currentTarget.style.borderColor = 'var(--accent-gold)';
+                                    if (!compatBorderColor) {
+                                        e.currentTarget.style.borderColor = 'var(--border-hover)';
+                                    }
                                 }}
                                 onMouseLeave={(e) => {
                                     e.currentTarget.style.transform = 'translateY(0)';
                                     e.currentTarget.style.boxShadow = 'var(--shadow-sm)';
-                                    e.currentTarget.style.borderColor = 'var(--border-color)';
+                                    if (!compatBorderColor) {
+                                        e.currentTarget.style.borderColor = 'var(--border-color)';
+                                    }
                                 }}
                             >
-                                <div style={{ fontWeight: 800, fontSize: '1.25rem', color: 'var(--text-main)', marginBottom: 'var(--spacing-xs)' }}>
-                                    {res.dateStr}
-                                </div>
-                                
-                                <div style={{ width: '40px', height: '2px', background: 'var(--border-color)', marginBottom: 'var(--spacing-md)' }} />
-                                
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', marginBottom: 'var(--spacing-md)' }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}>
-                                        <span>{t('Life Path')}</span>
-                                        <span style={{ fontWeight: 700, color: 'var(--accent-purple)' }}>
-                                            {res.unreduced !== res.lifepath && typeof res.lifepath !== 'string' ? `${res.unreduced}/${res.lifepath}` : res.lifepath}
-                                        </span>
+                                {compatLabel && compatBorderColor && (
+                                    <div
+                                        style={{
+                                            position: 'absolute',
+                                            top: '10px',
+                                            left: '10px',
+                                            zIndex: 4,
+                                            background: compatBorderColor,
+                                            color: '#fff',
+                                            fontSize: 'clamp(0.62rem, 1.8vw, 0.72rem)',
+                                            fontWeight: 700,
+                                            padding: '2px 8px',
+                                            borderRadius: '12px',
+                                            whiteSpace: 'nowrap',
+                                            boxShadow: '0 2px 6px rgba(0,0,0,0.22)',
+                                        }}
+                                    >
+                                        {compatLabel}
                                     </div>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}>
-                                        <span>{t('Secondary Energy')}</span>
-                                        <span style={{ fontWeight: 700, color: 'var(--accent-gold)' }}>
-                                            {res.day !== res.dayReduced && !MASTER_NUMBERS.includes(res.dayReduced) ? `${res.day}/${res.dayReduced}` : res.day}
-                                        </span>
+                                )}
+                                {/* Full-Bleed Image + Bottom Fade Layer */}
+                                <div
+                                    style={{
+                                        position: 'absolute',
+                                        inset: 0,
+                                        pointerEvents: 'none',
+                                        background: !item.isFullBleed && item.whiteBg ? '#ffffff' : undefined,
+                                    }}
+                                >
+                                    {item.image &&
+                                        (item.isFullBleed ? (
+                                            <img
+                                                src={item.image}
+                                                alt={
+                                                    item.isFlag
+                                                        ? `${displayName} flag`
+                                                        : `${displayName} logo`
+                                                }
+                                                loading="lazy"
+                                                style={{
+                                                    width: '100%',
+                                                    height: '100%',
+                                                    objectFit: 'cover',
+                                                    objectPosition: 'center',
+                                                    display: 'block',
+                                                }}
+                                            />
+                                        ) : (
+                                            <>
+                                                {/* Ambient background fill for transparent logos without whiteBg */}
+                                                {!item.whiteBg && (
+                                                    <img
+                                                        src={item.image}
+                                                        alt=""
+                                                        aria-hidden="true"
+                                                        loading="lazy"
+                                                        style={{
+                                                            position: 'absolute',
+                                                            inset: 0,
+                                                            width: '100%',
+                                                            height: '100%',
+                                                            objectFit: 'cover',
+                                                            filter: `${item.invertInDark && isDark ? 'invert(1) ' : ''}blur(16px) saturate(1.25)`,
+                                                            transform: 'scale(1.2)',
+                                                            opacity: isDark ? 0.22 : 0.16,
+                                                        }}
+                                                    />
+                                                )}
+                                                {/* Crisp foreground transparent logo */}
+                                                <img
+                                                    src={item.image}
+                                                    alt={`${displayName} logo`}
+                                                    loading="lazy"
+                                                    style={{
+                                                        position: 'relative',
+                                                        width: '100%',
+                                                        height: '100%',
+                                                        objectFit: 'contain',
+                                                        objectPosition: 'center',
+                                                        padding: '14% 14% 30% 14%',
+                                                        display: 'block',
+                                                        filter:
+                                                            !item.whiteBg && item.invertInDark && isDark
+                                                                ? 'invert(1) brightness(0.96)'
+                                                                : undefined,
+                                                    }}
+                                                />
+                                            </>
+                                        ))}
+
+                                    {/* Bottom Readability Fade */}
+                                    <div
+                                        style={{
+                                            position: 'absolute',
+                                            inset: 0,
+                                            background: fadeGradient,
+                                        }}
+                                    />
+                                </div>
+
+                                {/* Left-Aligned Bottom Text Content */}
+                                <div
+                                    style={{
+                                        position: 'relative',
+                                        zIndex: 2,
+                                        height: '100%',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        justifyContent: 'flex-end',
+                                        alignItems: 'flex-start',
+                                        textAlign: 'left',
+                                        padding:
+                                            'clamp(10px, 2.5vw, 16px) clamp(48px, 12vw, 62px) clamp(10px, 2.5vw, 15px) clamp(12px, 2.5vw, 16px)',
+                                    }}
+                                >
+                                    <div
+                                        style={{
+                                            fontWeight: 700,
+                                            fontSize: 'clamp(0.88rem, 2.4vw, 1.05rem)',
+                                            lineHeight: 1.2,
+                                            color: 'var(--text-main)',
+                                            letterSpacing: '-0.01em',
+                                            textShadow: isDark
+                                                ? '0 1px 4px rgba(0,0,0,0.6)'
+                                                : '0 1px 4px rgba(255,255,255,0.8)',
+                                            display: '-webkit-box',
+                                            WebkitLineClamp: 2,
+                                            WebkitBoxOrient: 'vertical',
+                                            overflow: 'hidden',
+                                        }}
+                                    >
+                                        {displayName}
+                                    </div>
+                                    <div
+                                        style={{
+                                            marginTop: '3px',
+                                            fontSize: 'clamp(0.7rem, 1.8vw, 0.8rem)',
+                                            fontWeight: 500,
+                                            color: 'var(--text-secondary)',
+                                        }}
+                                    >
+                                        {foundedText}
                                     </div>
                                 </div>
 
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%', alignItems: 'center' }}>
-                                    <div style={{ 
-                                        display: 'flex', 
-                                        alignItems: 'center', 
-                                        gap: '8px', 
-                                        background: 'var(--bg-secondary)', 
-                                        padding: '4px 10px', 
-                                        borderRadius: 'var(--radius-full)', 
-                                        width: '100%',
-                                        justifyContent: 'center',
-                                        border: '1px solid var(--border-color)'
-                                    }}>
-                                        <EarthSignEmoji sign={res.earthSign} size={18} />
-                                        <span style={{ fontWeight: 600, fontSize: '0.82rem', color: 'var(--text-main)' }}>{t(res.earthSign.name)} ({t('Earth Year')})</span>
-                                    </div>
-                                    <div style={{ 
-                                        display: 'flex', 
-                                        alignItems: 'center', 
-                                        gap: '8px', 
-                                        background: 'var(--bg-secondary)', 
-                                        padding: '4px 10px', 
-                                        borderRadius: 'var(--radius-full)', 
-                                        width: '100%',
-                                        justifyContent: 'center',
-                                        border: '1px solid var(--border-color)'
-                                    }}>
-                                        <SkySignEmoji sign={res.skySign} size={18} />
-                                        <span style={{ fontWeight: 600, fontSize: '0.82rem', color: 'var(--text-main)' }}>{t(res.skySign.name)} ({t('Sky Sign')})</span>
-                                    </div>
+                                {/* Life Path (if exact date known) & Chinese Sign Emoji Inside Box on Bottom-Right */}
+                                <div
+                                    style={{
+                                        position: 'absolute',
+                                        right: 'clamp(10px, 2.5vw, 14px)',
+                                        bottom: 'clamp(10px, 2.5vw, 14px)',
+                                        zIndex: 3,
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        alignItems: 'flex-end',
+                                        gap: '2px',
+                                        pointerEvents: 'none',
+                                        userSelect: 'none',
+                                    }}
+                                >
+                                    {item.lifepathLabel && (() => {
+                                        const slashIdx = item.lifepathLabel.indexOf('/');
+                                        const unreducedPart = slashIdx !== -1 ? item.lifepathLabel.slice(0, slashIdx + 1) : '';
+                                        const reducedPart = slashIdx !== -1 ? item.lifepathLabel.slice(slashIdx + 1) : item.lifepathLabel;
+                                        return (
+                                            <span
+                                                style={{
+                                                    fontSize: 'clamp(1.45rem, 3.8vw, 1.9rem)',
+                                                    fontWeight: 800,
+                                                    lineHeight: 1,
+                                                    letterSpacing: '-0.03em',
+                                                    color: 'var(--text-main)',
+                                                    textShadow: isDark
+                                                        ? '0 2px 8px rgba(0, 0, 0, 0.8)'
+                                                        : '0 2px 8px rgba(255, 255, 255, 0.9)',
+                                                    filter: 'drop-shadow(0 3px 8px rgba(0, 0, 0, 0.22))',
+                                                }}
+                                            >
+                                                {unreducedPart && (
+                                                    <span style={{ color: 'var(--text-secondary)' }}>
+                                                        {unreducedPart}
+                                                    </span>
+                                                )}
+                                                {reducedPart}
+                                            </span>
+                                        );
+                                    })()}
+                                    <span
+                                        title={
+                                            language === 'fr'
+                                                ? `${t(signObj.name)}`
+                                                : signObj.name
+                                        }
+                                        aria-hidden="true"
+                                        style={{
+                                            fontSize: 'clamp(2.1rem, 5.5vw, 2.75rem)',
+                                            lineHeight: 1,
+                                            filter: 'drop-shadow(0 3px 8px rgba(0, 0, 0, 0.22))',
+                                        }}
+                                    >
+                                        {signObj.emoji}
+                                    </span>
                                 </div>
                             </div>
-                        ))}
-
-                        {results.length === 0 && (
-                            <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 'var(--spacing-xl)', color: 'var(--text-secondary)' }}>
-                                {language === 'en' ? 'No dates found matching those criteria in this timeframe.' : 'Aucune date trouvée correspondant à ces critères sur cette période.'}
-                            </div>
-                        )}
-                    </div>
+                        );
+                    })}
                 </div>
             )}
         </div>

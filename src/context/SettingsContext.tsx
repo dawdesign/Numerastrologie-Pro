@@ -3,14 +3,19 @@ import type { ReactNode } from 'react';
 
 type Theme = 'light' | 'dark';
 type Language = 'en' | 'fr';
+export type SkySignMode = 'sun' | 'saturn';
 
 interface SettingsContextType {
   theme: Theme;
   language: Language;
   showCompatOutlines: boolean;
+  autoDayNightSign: boolean;
+  manualSkySignMode: SkySignMode | null;
   toggleTheme: () => void;
   toggleLanguage: () => void;
   toggleShowCompatOutlines: () => void;
+  toggleAutoDayNightSign: () => void;
+  setManualSkySignMode: (mode: SkySignMode | null) => void;
   setTheme: (t: Theme) => void;
   setLanguage: (l: Language) => void;
   t: (key: string) => string;
@@ -67,6 +72,11 @@ const translations: Record<Language, Record<string, string>> = {
     'Earth astroology': 'Chinese Astrology',
     'Chinese Astrology': 'Chinese Astrology',
     'Earth Sign': 'Earth Sign',
+    'Sun sign': 'Sun sign',
+    'Saturn sign': 'Saturn sign',
+    'Saturn Sign': 'Saturn Sign',
+    'Auto Day/Night Sign': 'Auto Day/Night Sign',
+    'Switch to Saturn sign at sunset': 'Switch to Saturn sign at sunset',
 
     // Elements
     'Metal': 'Metal',
@@ -139,6 +149,7 @@ const translations: Record<Language, Record<string, string>> = {
 
     // Miscellaneous UI
     'Export Profile to Calendar': 'Export Profile to Calendar',
+    'Export Profile to Finder': 'Export Profile to Finder',
     'Date Finder & Equation': 'Date Finder & Equation',
     'Search From Year': 'Search From Year',
     'Search To Year': 'Search To Year',
@@ -189,7 +200,7 @@ const translations: Record<Language, Record<string, string>> = {
     'Energy': 'Energy',
     'Secondary Energy': 'Secondary Energy',
     'Earth Year': 'Chinese Year',
-    'Sky Sign': 'Sky Sign',
+    'Sun Sign': 'Sun Sign',
     'Primary Earth Month': 'Primary Chinese Month',
     'Primary Chinese Month': 'Primary Chinese Month',
     'Text & Number Reduction': 'Text & Number Reduction',
@@ -202,6 +213,18 @@ const translations: Record<Language, Record<string, string>> = {
     'Search Filters': 'Search Filters',
     'Reset Filters': 'Reset Filters',
     'Any': 'Any',
+    'Countries': 'Countries',
+    'Clothing brands': 'Brands',
+    'Cars': 'Cars',
+    'Founded in': 'Founded in',
+    'Founding year unknown': 'Founding year unknown',
+    'Search brands, countries or signs...': 'Search brands, countries or signs...',
+    'Chinese Sign Directory': 'Chinese Sign Directory',
+    'Discover the founding Chinese zodiac year of countries and brands.': 'Discover the founding Chinese zodiac year of countries and brands.',
+    'No matching entries found.': 'No matching entries found.',
+    'Danemark': 'Denmark',
+    'Israël': 'Israel',
+    'Myanamar': 'Myanmar',
   },
   fr: {
     // General UI
@@ -259,6 +282,11 @@ const translations: Record<Language, Record<string, string>> = {
     'Chinese Astrology': 'Astrologie Chinoise',
     'Astrologie Chinoise': 'Astrologie Chinoise',
     'Earth Sign': 'Signe de Terre',
+    'Sun sign': 'Signe solaire',
+    'Saturn sign': 'Signe saturnien',
+    'Saturn Sign': 'Signe saturnien',
+    'Auto Day/Night Sign': 'Signe Jour/Nuit auto',
+    'Switch to Saturn sign at sunset': 'Passer au signe saturnien au coucher du soleil',
 
     // Elements
     'Metal': 'Métal',
@@ -332,6 +360,7 @@ const translations: Record<Language, Record<string, string>> = {
 
     // Miscellaneous UI
     'Export Profile to Calendar': 'Exporter vers le calendrier',
+    'Export Profile to Finder': 'Exporter vers la recherche',
     'Date Finder & Equation': 'Recherche de Date & Équation',
     'Search From Year': 'Chercher à partir de l\'année',
     'Search To Year': 'Chercher jusqu\'à l\'année',
@@ -388,7 +417,7 @@ const translations: Record<Language, Record<string, string>> = {
     'Energy': 'Énergie',
     'Secondary Energy': 'Énergie Secondaire',
     'Earth Year': 'Année Chinoise',
-    'Sky Sign': 'Signe du Ciel',
+    'Sun Sign': 'Signe Solaire',
     'Primary Earth Month': 'Mois Chinois Principal',
     'Primary Chinese Month': 'Mois Chinois Principal',
     'Mois de Terre Principal': 'Mois Chinois Principal',
@@ -402,6 +431,93 @@ const translations: Record<Language, Record<string, string>> = {
     'Search Filters': 'Filtres de recherche',
     'Reset Filters': 'Réinitialiser les filtres',
     'Any': 'Tous',
+    'Countries': 'Pays',
+    'Clothing brands': 'Marques',
+    'Cars': 'Voitures',
+    'Founded in': 'Fondé en',
+    'Founding year unknown': 'Année inconnue',
+    'Search brands, countries or signs...': 'Rechercher une marque, un pays ou un signe...',
+    'Chinese Sign Directory': 'Répertoire par Signe Chinois',
+    'Discover the founding Chinese zodiac year of countries and brands.': 'Découvrez l\'année astrologique chinoise de fondation des pays et des marques.',
+    'No matching entries found.': 'Aucun résultat trouvé.',
+    'Albania': 'Albanie',
+    'Austria': 'Autriche',
+    'Belgium': 'Belgique',
+    'Bosnia': 'Bosnie',
+    'Bulgaria': 'Bulgarie',
+    'Croatia': 'Croatie',
+    'Danemark': 'Danemark',
+    'England': 'Angleterre',
+    'France': 'France',
+    'Georgia': 'Géorgie',
+    'Germany': 'Allemagne',
+    'Hungary': 'Hongrie',
+    'Italy': 'Italie',
+    'Luxembourg': 'Luxembourg',
+    'Monaco': 'Monaco',
+    'Netherlands': 'Pays-Bas',
+    'North Ireland': 'Irlande du Nord',
+    'Norway': 'Norvège',
+    'Poland': 'Pologne',
+    'Portugal': 'Portugal',
+    'Russia': 'Russie',
+    'Scotland': 'Écosse',
+    'Spain': 'Espagne',
+    'Sweden': 'Suède',
+    'Switzerland': 'Suisse',
+    'Ukraine': 'Ukraine',
+    'United Kingdom': 'Royaume-Uni',
+    'Vatican': 'Vatican',
+    'Argentina': 'Argentine',
+    'Bahamas': 'Bahamas',
+    'Brazil': 'Brésil',
+    'Canada': 'Canada',
+    'Colombia': 'Colombie',
+    'Cuba': 'Cuba',
+    'Ecuador': 'Équateur',
+    'El Salvador': 'Salvador',
+    'Jamaica': 'Jamaïque',
+    'Mexico': 'Mexique',
+    'Panama': 'Panama',
+    'Paraguay': 'Paraguay',
+    'Puerto Rico': 'Porto Rico',
+    'United States': 'États-Unis',
+    'Venezuela': 'Venezuela',
+    'Iran': 'Iran',
+    'Iraq': 'Irak',
+    'Israël': 'Israël',
+    'Lebanon': 'Liban',
+    'Palestine': 'Palestine',
+    'Saudi Arabia': 'Arabie saoudite',
+    'Qatar': 'Qatar',
+    'Turkey': 'Turquie',
+    'United Arab Emirates': 'Émirats arabes unis',
+    'Australia': 'Australie',
+    'China': 'Chine',
+    'Fiji': 'Fidji',
+    'India': 'Inde',
+    'Japan': 'Japon',
+    'Myanamar': 'Birmanie',
+    'North Korea': 'Corée du Nord',
+    'Sri Lanka': 'Sri Lanka',
+    'Uzbekistan': 'Ouzbékistan',
+    'Singapore': 'Singapour',
+    'South Korea': 'Corée du Sud',
+    'Thailand': 'Thaïlande',
+    'Vietnam': 'Vietnam',
+    'Algeria': 'Algérie',
+    'Cameroon': 'Cameroun',
+    'Egypt': 'Égypte',
+    'Ivory Coast': "Côte d'Ivoire",
+    'Mali': 'Mali',
+    'Morocco': 'Maroc',
+    'Namibia': 'Namibie',
+    'Nigeria': 'Nigéria',
+    'Ghana': 'Ghana',
+    'RD Congo': 'RD Congo',
+    'Senegal': 'Sénégal',
+    'South Africa': 'Afrique du Sud',
+    'Togo': 'Togo',
   }
 };
 
@@ -439,9 +555,24 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
     localStorage.setItem('app-show-compat-outlines', showCompatOutlines.toString());
   }, [showCompatOutlines]);
 
+  const [autoDayNightSign, setAutoDayNightSignState] = useState<boolean>(() => {
+    const stored = localStorage.getItem('app-auto-day-night-sign');
+    return stored === null ? true : stored === 'true';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('app-auto-day-night-sign', autoDayNightSign.toString());
+  }, [autoDayNightSign]);
+
+  const [manualSkySignMode, setManualSkySignMode] = useState<SkySignMode | null>(null);
+
   const toggleTheme = () => setThemeState(prev => (prev === 'light' ? 'dark' : 'light'));
   const toggleLanguage = () => setLanguageState(prev => (prev === 'en' ? 'fr' : 'en'));
   const toggleShowCompatOutlines = () => setShowCompatOutlinesState(prev => !prev);
+  const toggleAutoDayNightSign = () => {
+    setAutoDayNightSignState(prev => !prev);
+    setManualSkySignMode(null);
+  };
   const setTheme = (t: Theme) => setThemeState(t);
   const setLanguage = (l: Language) => setLanguageState(l);
 
@@ -450,7 +581,7 @@ export const SettingsProvider = ({ children }: { children: ReactNode }) => {
   };
 
   return (
-    <SettingsContext.Provider value={{ theme, language, showCompatOutlines, toggleTheme, toggleLanguage, toggleShowCompatOutlines, setTheme, setLanguage, t }}>
+    <SettingsContext.Provider value={{ theme, language, showCompatOutlines, autoDayNightSign, manualSkySignMode, toggleTheme, toggleLanguage, toggleShowCompatOutlines, toggleAutoDayNightSign, setManualSkySignMode, setTheme, setLanguage, t }}>
       {children}
     </SettingsContext.Provider>
   );

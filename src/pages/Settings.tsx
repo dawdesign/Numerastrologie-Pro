@@ -2,7 +2,7 @@ import LockedBox from '../components/LockedBox';
 import { useSettings } from '../context/SettingsContext';
 
 export default function Settings() {
-    const { theme, language, toggleTheme, toggleLanguage, t } = useSettings();
+    const { theme, language, autoDayNightSign, toggleTheme, toggleLanguage, toggleAutoDayNightSign, t } = useSettings();
 
     return (
         <div className="animate-fade-in" style={{
@@ -29,6 +29,30 @@ export default function Settings() {
                     <button onClick={toggleLanguage} className="btn btn-outline">
                         {language === 'en' ? '🇫🇷 Français' : '🇬🇧 English'}
                     </button>
+                </div>
+
+                {/* Auto Day/Night Sign Toggle */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', borderTop: '1px solid var(--border-color)', paddingTop: 'var(--spacing-lg)' }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 500, color: 'var(--text-main)' }}>
+                            {t('Auto Day/Night Sign')}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
+                            {t('Switch to Saturn sign at sunset')}
+                        </div>
+                    </div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', flexShrink: 0 }}>
+                        <input
+                            type="checkbox"
+                            checked={autoDayNightSign}
+                            onChange={toggleAutoDayNightSign}
+                            style={{
+                                width: '1.2rem',
+                                height: '1.2rem',
+                                cursor: 'pointer'
+                            }}
+                        />
+                    </label>
                 </div>
 
                 {/* Compatibility Outlines Toggle - Locked in free version */}

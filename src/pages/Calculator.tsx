@@ -1,9 +1,9 @@
-import { Lock } from 'lucide-react';
+import { Lock, ChevronLeft, ChevronRight } from 'lucide-react';
 import LockedBox from '../components/LockedBox';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { calculateLifePath, reduceNumber, MASTER_NUMBERS, calculatePersonalCycles, calculateLuckyNumber, calculateUniversalCycles, reduceCycle, calculateAge, isLuckyDateMatch, getDayOfYear } from '../engine/numerology';
-import { getEarthSign, getLunarYear, getWesternSign, WESTERN_SIGNS, getEarthMonthSign, EARTH_SIGNS, checkEarthSignCompatibility, checkWesternSignCompatibility } from '../engine/astrology';
+import { getEarthSign, getLunarYear, getWesternSign, getSaturnSign, isNightTime, WESTERN_SIGNS, getEarthMonthSign, EARTH_SIGNS, checkEarthSignCompatibility, checkWesternSignCompatibility } from '../engine/astrology';
 import { COUNTRIES_FOUNDING_DATA } from '../data/countriesData';
 import { CLUBS_FOUNDING_DATA } from '../data/clubsData';
 import { WIKI_EARTH_SIGNS } from '../data/wikiData';
@@ -34,7 +34,20 @@ function getElement(lunarYear: number, t: (k: string) => string): { name: string
 
 export default function Calculator() {
     const navigate = useNavigate();
-    const { t, language, showCompatOutlines } = useSettings();
+    const { t, language, showCompatOutlines, autoDayNightSign, manualSkySignMode, setManualSkySignMode } = useSettings();
+    const [isNightNow, setIsNightNow] = useState<boolean>(() => isNightTime());
+
+    useEffect(() => {
+        const updateDayNight = () => setIsNightNow(isNightTime());
+        updateDayNight();
+        const intervalId = setInterval(updateDayNight, 60000);
+        return () => clearInterval(intervalId);
+    }, []);
+
+    const activeSkySignMode: 'sun' | 'saturn' = manualSkySignMode ?? (autoDayNightSign && isNightNow ? 'saturn' : 'sun');
+    const toggleSkySignMode = () => {
+        setManualSkySignMode(activeSkySignMode === 'sun' ? 'saturn' : 'sun');
+    };
 
     // Refs for fluid input tabbing
     const monthInputRef = useRef<HTMLInputElement>(null);
@@ -682,6 +695,7 @@ export default function Calculator() {
             const { lifepath, unreduced, isMaster, isPure } = calculateLifePath(m, d, y);
             const earthSign = getEarthSign(y, m, d);
             const skySign = getWesternSign(m, d);
+            const saturnSign = getSaturnSign(y, m, d);
 
             const dayReduced = reduceNumber(d);
             const isMasterDay = MASTER_NUMBERS.includes(dayReduced);
@@ -695,12 +709,16 @@ export default function Calculator() {
             startObj.setHours(0,0,0,0);
             
             const dayOfYear = getDayOfYear(m, d, y);
-            const weekOfYear = Math.ceil(dayOfYear / 7);
+            const jan1 = new Date();
+            jan1.setFullYear(y, 0, 1);
+            const jan1MondayIndex = (jan1.getDay() + 6) % 7;
+            const weekOfYear = Math.ceil((dayOfYear + jan1MondayIndex) / 7);
 
             const lunarYear = getLunarYear(y, m, d);
             const element = getElement(lunarYear, t);
 
             const skySignIndex = WESTERN_SIGNS.findIndex(s => s.name === skySign.name) + 1;
+            const saturnSignIndex = WESTERN_SIGNS.findIndex(s => s.name === saturnSign.name) + 1;
             const earthSignIndex = earthSign.id + 1;
 
             const luckyNumber = calculateLuckyNumber(m, d, y);
@@ -727,16 +745,20 @@ export default function Calculator() {
             const todayEarthYearSign = getEarthSign(now.getFullYear(), now.getMonth() + 1, now.getDate());
             const todayEarthMonthSign = getEarthMonthSign(now.getMonth() + 1, now.getDate());
             const todaySkySign = getWesternSign(now.getMonth() + 1, now.getDate());
+            const todaySaturnSign = getSaturnSign(now.getFullYear(), now.getMonth() + 1, now.getDate());
 
             let yearSignVsTodayColor = '';
             let yearSignVsTodayCompat = '';
             let skySignVsTodayColor = '';
             let skySignVsTodayCompat = '';
+            let saturnSignVsTodayColor = '';
+            let saturnSignVsTodayCompat = '';
 
             const isToday = y === now.getFullYear() && m === (now.getMonth() + 1) && d === now.getDate();
             const earthMonthSignObj = getEarthMonthSign(m, d);
             const isSameEarthMonthAsToday = !isToday && earthMonthSignObj.name === todayEarthMonthSign.name;
             const isSameSkySignAsToday = !isToday && skySign.name === todaySkySign.name;
+            const isSameSaturnSignAsToday = !isToday && saturnSign.name === todaySaturnSign.name;
 
             if (!endDate && showCompatOutlines) {
                 if (!isToday) {
@@ -752,10 +774,17 @@ export default function Calculator() {
                         skySignVsTodayColor = getCompatColor(skyCompat);
                         skySignVsTodayCompat = skyCompat;
                     }
+
+                    const saturnCompat = checkWesternSignCompatibility(saturnSign.name, todaySaturnSign.name);
+                    if (saturnCompat === 'Same' || saturnCompat === 'Trine') {
+                        saturnSignVsTodayColor = getCompatColor(saturnCompat);
+                        saturnSignVsTodayCompat = saturnCompat;
+                    }
                 }
             }
 
             const isSameSkySign = isSameSkySignAsToday || (skySignVsTodayCompat === 'Same' || skySignVsTodayCompat === 'Trine');
+            const isSameSaturnSign = isSameSaturnSignAsToday || (saturnSignVsTodayCompat === 'Same' || saturnSignVsTodayCompat === 'Trine');
 
             let endCycles = null;
             if (endDate) {
@@ -799,10 +828,16 @@ export default function Calculator() {
                 isSameEarthMonthAsToday,
                 skySign,
                 skySignIndex,
+                saturnSign,
+                saturnSignIndex,
                 isSameSkySign,
                 isSameSkySignAsToday,
                 skySignVsTodayColor,
                 skySignVsTodayCompat,
+                isSameSaturnSign,
+                isSameSaturnSignAsToday,
+                saturnSignVsTodayColor,
+                saturnSignVsTodayCompat,
                 earthSignIndex,
                 dayOfYear,
                 weekOfYear,
@@ -990,7 +1025,7 @@ export default function Calculator() {
                         </button>
                     </div>
 
-                    <div style={{ position: 'absolute', top: 0, right: 0 }}>
+                    <div style={{ position: 'absolute', top: 0, right: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}>
                         <button
                             onClick={() => navigate(`/calendar?pm=${month}&pd=${day}&py=${year}${selectedEntityName ? `&name=${encodeURIComponent(selectedEntityName)}` : ''}`)}
                             title={t('Export Profile to Calendar')}
@@ -1012,6 +1047,28 @@ export default function Calculator() {
                             onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border-color)'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
                         >
                             📅
+                        </button>
+                        <button
+                            onClick={() => navigate(`/equation?pm=${month}&pd=${day}&py=${year}${selectedEntityName ? `&name=${encodeURIComponent(selectedEntityName)}` : ''}`)}
+                            title={t('Export Profile to Finder')}
+                            style={{
+                                background: 'transparent',
+                                border: '1px solid var(--border-color)',
+                                borderRadius: 'var(--radius-sm)',
+                                padding: '6px 8px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: '1.2rem',
+                                color: 'var(--text-secondary)',
+                                transition: 'all 0.2s ease',
+                                boxShadow: 'var(--shadow-sm)'
+                            }}
+                            onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--text-main)'; e.currentTarget.style.color = 'var(--text-main)'; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border-color)'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+                        >
+                            🔍
                         </button>
                     </div>
 
@@ -1249,39 +1306,75 @@ export default function Calculator() {
             {reading && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'clamp(8px, 2vw, var(--spacing-md))', width: '100%', maxWidth: '700px' }}>
 
-                    {/* Sky Sign Card */}
-                    <div style={{ position: 'relative', minWidth: 0 }}>
-                        <div className="card" style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            padding: 'clamp(12px, 3vw, var(--spacing-xl)) clamp(6px, 1.5vw, var(--spacing-lg))',
-                            textAlign: 'center',
-                            border: (showCompatOutlines && reading.skySignVsTodayColor) ? `2px solid ${reading.skySignVsTodayColor}` : undefined,
-                            transition: 'border-color 0.3s ease',
-                            height: '100%'
-                        }}>
-                            <div style={{ fontSize: 'clamp(2rem, 6.5vw, 3rem)', lineHeight: 1, filter: 'drop-shadow(0px 2px 4px rgba(0,0,0,0.1))', marginBottom: 'var(--spacing-sm)' }}>
-                                {reading.skySign.emoji}
+                    {/* Sun / Saturn Sign Card */}
+                    {(() => {
+                        const isSaturn = activeSkySignMode === 'saturn';
+                        const displayedSign = isSaturn ? reading.saturnSign : reading.skySign;
+                        const displayedIndex = isSaturn ? reading.saturnSignIndex : reading.skySignIndex;
+                        const displayedCompatColor = isSaturn ? reading.saturnSignVsTodayColor : reading.skySignVsTodayColor;
+                        const displayedCompatLabel = isSaturn ? reading.saturnSignVsTodayCompat : reading.skySignVsTodayCompat;
+                        return (
+                            <div style={{ position: 'relative', minWidth: 0 }}>
+                                <div className="card" style={{
+                                    position: 'relative',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    padding: 'clamp(12px, 3vw, var(--spacing-xl)) clamp(22px, 4vw, var(--spacing-lg))',
+                                    textAlign: 'center',
+                                    border: (showCompatOutlines && displayedCompatColor) ? `2px solid ${displayedCompatColor}` : undefined,
+                                    transition: 'border-color 0.3s ease',
+                                    height: '100%'
+                                }}>
+                                    <button
+                                        type="button"
+                                        onClick={toggleSkySignMode}
+                                        aria-label={isSaturn ? t('Sun sign') : t('Saturn sign')}
+                                        style={{
+                                            position: 'absolute',
+                                            top: '50%',
+                                            transform: 'translateY(-50%)',
+                                            ...(isSaturn ? { left: '4px' } : { right: '4px' }),
+                                            background: 'transparent',
+                                            border: 'none',
+                                            color: 'var(--text-tertiary)',
+                                            cursor: 'pointer',
+                                            padding: '4px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            borderRadius: '50%',
+                                            transition: 'color 0.2s ease',
+                                        }}
+                                    >
+                                        {isSaturn ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}
+                                    </button>
+                                    <div style={{ fontSize: 'clamp(0.5rem, 2vw, 0.8rem)', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 'var(--spacing-sm)', whiteSpace: 'nowrap' }}>
+                                        {isSaturn ? t('Saturn sign') : t('Sun sign')}
+                                    </div>
+                                    <div style={{ fontSize: 'clamp(2rem, 6.5vw, 3rem)', lineHeight: 1, filter: 'drop-shadow(0px 2px 4px rgba(0,0,0,0.1))', marginBottom: '2px' }}>
+                                        {displayedSign.emoji}
+                                    </div>
+                                    <div style={{ fontSize: 'clamp(0.85rem, 3.2vw, 1.5rem)', fontWeight: 500, margin: '0 0 var(--spacing-xs) 0', color: 'var(--text-main)', wordBreak: 'break-word' }}>
+                                        {t(displayedSign.name)}
+                                    </div>
+                                    <div style={{ fontStyle: 'italic', color: 'var(--text-secondary)', fontSize: 'clamp(0.65rem, 2.4vw, 0.9rem)' }}>
+                                        {getOrdinal(displayedIndex, language)} {t('sign')}
+                                    </div>
+                                </div>
+                                {showCompatOutlines && displayedCompatColor && (
+                                    <div style={{
+                                        position: 'absolute', top: '0', left: '50%', transform: 'translate(-50%, -50%)',
+                                        background: displayedCompatColor, color: '#fff', fontSize: 'clamp(0.5rem, 2vw, 0.7rem)', padding: '2px 6px', borderRadius: '12px', fontWeight: 600,
+                                        whiteSpace: 'nowrap', zIndex: 10
+                                    }}>
+                                        {t(displayedCompatLabel)}
+                                    </div>
+                                )}
                             </div>
-                            <div style={{ fontSize: 'clamp(0.85rem, 3.2vw, 1.5rem)', fontWeight: 500, margin: 'var(--spacing-xs) 0', color: 'var(--text-main)', wordBreak: 'break-word' }}>
-                                {t(reading.skySign.name)}
-                            </div>
-                            <div style={{ fontStyle: 'italic', color: 'var(--text-secondary)', fontSize: 'clamp(0.65rem, 2.4vw, 0.9rem)' }}>
-                                {getOrdinal(reading.skySignIndex, language)} {t('sign')}
-                            </div>
-                        </div>
-                        {showCompatOutlines && reading.skySignVsTodayColor && (
-                            <div style={{
-                                position: 'absolute', top: '0', left: '50%', transform: 'translate(-50%, -50%)',
-                                background: reading.skySignVsTodayColor, color: '#fff', fontSize: 'clamp(0.5rem, 2vw, 0.7rem)', padding: '2px 6px', borderRadius: '12px', fontWeight: 600,
-                                whiteSpace: 'nowrap', zIndex: 10
-                            }}>
-                                {t(reading.skySignVsTodayCompat)}
-                            </div>
-                        )}
-                    </div>
+                        );
+                    })()}
 
                     {/* Secondary Energy Card */}
                     <div style={{ position: 'relative', minWidth: 0 }}>
@@ -1672,17 +1765,23 @@ export default function Calculator() {
                                 </ul>
                             </div>
 
-                            {/* Sky Sign Traits */}
-                            <div style={{ background: 'var(--bg-main)', padding: 'var(--spacing-lg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
-                                <h4 style={{ color: 'var(--text-main)', fontSize: '1rem', marginTop: 0, marginBottom: 'var(--spacing-md)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    {t(reading.skySign.name)} ({t('Sky Sign')}) <span style={{ fontSize: '1.2rem' }}>{reading.skySign.emoji}</span>
-                                </h4>
-                                <ul style={{ margin: 0, paddingLeft: 'var(--spacing-lg)', color: 'var(--text-secondary)', fontSize: '0.9rem', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                                    {SKY_SIGN_DESCRIPTIONS[language][reading.skySign.name]?.map((trait, i) => (
-                                        <li key={`sky-${i}`}>{trait}</li>
-                                    ))}
-                                </ul>
-                            </div>
+                            {/* Sun / Saturn Sign Traits */}
+                            {(() => {
+                                const isSaturn = activeSkySignMode === 'saturn';
+                                const displayedSign = isSaturn ? reading.saturnSign : reading.skySign;
+                                return (
+                                    <div style={{ background: 'var(--bg-main)', padding: 'var(--spacing-lg)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-color)' }}>
+                                        <h4 style={{ color: 'var(--text-main)', fontSize: '1rem', marginTop: 0, marginBottom: 'var(--spacing-md)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                            {t(displayedSign.name)} ({isSaturn ? t('Saturn sign') : t('Sun Sign')}) <span style={{ fontSize: '1.2rem' }}>{displayedSign.emoji}</span>
+                                        </h4>
+                                        <ul style={{ margin: 0, paddingLeft: 'var(--spacing-lg)', color: 'var(--text-secondary)', fontSize: '0.9rem', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                                            {SKY_SIGN_DESCRIPTIONS[language][displayedSign.name]?.map((trait, i) => (
+                                                <li key={`sky-${i}`}>{trait}</li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                );
+                            })()}
 
                         </div>
                     </div>

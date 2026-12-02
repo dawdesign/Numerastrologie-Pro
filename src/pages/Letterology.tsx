@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { calculateLetterology, reduceNumber } from '../engine/numerology';
 import { useSettings } from '../context/SettingsContext';
+import DateFinderSection from '../components/DateFinderSection';
 
 interface LetterDetails {
     char: string;
@@ -27,7 +28,7 @@ export default function Letterology() {
         <div className="animate-fade-in" style={{ maxWidth: '850px', margin: '0 auto', padding: '0 0 var(--spacing-2xl)' }}>
 
             {/* Header section with esoteric tone */}
-            <div style={{ textAlign: 'center', marginBottom: 'var(--spacing-2xl)', position: 'relative' }}>
+            <div style={{ textAlign: 'left', marginBottom: 'var(--spacing-2xl)', position: 'relative' }}>
                 <h1 style={{
                     fontSize: 'clamp(1.65rem, 5vw, 2.5rem)',
                     fontWeight: 800,
@@ -39,7 +40,7 @@ export default function Letterology() {
                 }}>
                     {t('Text & Number Reduction')}
                 </h1>
-                <p style={{ color: 'var(--text-secondary)', fontSize: 'clamp(0.9rem, 2.5vw, 1rem)', maxWidth: '500px', margin: '0 auto' }}>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 'clamp(0.9rem, 2.5vw, 1rem)', maxWidth: '500px', margin: 0 }}>
                     {language === 'en'
                         ? 'Deconstruct letters and numbers into their core energetic vibrations.'
                         : 'Déconstruisez les lettres et les nombres en leurs vibrations énergétiques fondamentales.'
@@ -49,7 +50,7 @@ export default function Letterology() {
                     width: '60px',
                     height: '3px',
                     background: 'linear-gradient(90deg, var(--accent-purple), var(--accent-gold))',
-                    margin: 'var(--spacing-md) auto 0',
+                    margin: 'var(--spacing-md) 0 0',
                     borderRadius: 'var(--radius-full)'
                 }} />
             </div>
@@ -291,6 +292,9 @@ export default function Letterology() {
                         </div>
                     )}
                 </div>
+
+                {/* Date Finder & Equation */}
+                <DateFinderSection />
 
             </div>
         </div>

@@ -362,7 +362,7 @@ export default function Wiki() {
                                                 >
                                                     {number.id}
                                                 </h3>
-                                                {isMaster ? (
+                                                {isMaster && (
                                                     <span style={{
                                                         fontSize: '0.68rem',
                                                         fontWeight: 700,
@@ -375,16 +375,6 @@ export default function Wiki() {
                                                         border: '1px solid rgba(212, 175, 55, 0.3)'
                                                     }}>
                                                         {language === 'fr' ? 'Nombre Maître' : 'Master Number'}
-                                                    </span>
-                                                ) : (
-                                                    <span style={{
-                                                        fontSize: '0.72rem',
-                                                        fontWeight: 600,
-                                                        color: 'var(--text-tertiary)',
-                                                        textTransform: 'uppercase',
-                                                        letterSpacing: '0.05em'
-                                                    }}>
-                                                        {language === 'fr' ? 'Chemin de Vie' : 'Life Path'}
                                                     </span>
                                                 )}
                                             </div>

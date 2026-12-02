@@ -695,7 +695,7 @@ export default function Calendar() {
                             if (emCompat === 'Enemy') detailEarthColor = 'var(--accent-red)';
                             else if (emCompat === 'Friend' || emCompat === 'Soulmate' || emCompat === 'Same') detailEarthColor = 'var(--accent-dark-green)';
 
-                            // Sky Sign specific match: outlined green if same element (Trine) or same sign
+                            // Sun Sign specific match: outlined green if same element (Trine) or same sign
                             const exportedSkySign = exportedProfile.skySign || getWesternSign(exportedProfile.month, exportedProfile.day);
                             const skyCompat = checkWesternSignCompatibility(dayReading.skySign.name, exportedSkySign.name);
                             if (skyCompat === 'Same' || skyCompat === 'Trine') {
@@ -774,7 +774,7 @@ export default function Calendar() {
                                         <LockedBox size={22} style={{ padding: '4px' }} />
                                     </div>
 
-                                    {/* Sky Sign */}
+                                    {/* Sun Sign */}
                                     <div style={{
                                         display: 'flex',
                                         flexDirection: 'column',
@@ -787,7 +787,7 @@ export default function Calendar() {
                                         minWidth: 0,
                                         overflow: 'hidden'
                                     }}>
-                                        <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600, marginBottom: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' }}>{t('Sky Sign')}</div>
+                                        <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600, marginBottom: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' }}>{t('Sun Sign')}</div>
                                         <div style={{ padding: '2px', display: 'flex', alignItems: 'center', justifyContent: 'center', height: '38px' }}>
                                             <span style={{ fontSize: '30px', lineHeight: 1 }}>{dayReading.skySign.emoji}</span>
                                         </div>
@@ -925,7 +925,7 @@ export default function Calendar() {
                                     </div>
 
                                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', background: 'var(--bg-main)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '10px 6px', minWidth: 0, overflow: 'hidden' }}>
-                                        <div style={{ fontSize: '0.68rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600, minHeight: '2.4em', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{t('Sky Sign')}</div>
+                                        <div style={{ fontSize: '0.68rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600, minHeight: '2.4em', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{t('Sun Sign')}</div>
                                         <div style={{ padding: '4px', marginTop: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center', height: '50px' }}>
                                             <span style={{ fontSize: '32px', lineHeight: 1 }}>{selectedMonthSkySign.emoji}</span>
                                         </div>

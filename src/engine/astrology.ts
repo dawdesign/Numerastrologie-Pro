@@ -340,3 +340,193 @@ export function checkWesternSignCompatibility(sign1Name: string, sign2Name: stri
     return 'Neutral';
 }
 
+function normalizeDegrees(deg: number): number {
+    return ((deg % 360) + 360) % 360;
+}
+
+function solveKeplerEquation(meanAnomalyDeg: number, eccentricity: number): number {
+    const M = meanAnomalyDeg * (Math.PI / 180);
+    let E = M + eccentricity * Math.sin(M);
+    for (let i = 0; i < 6; i++) {
+        E -= (E - eccentricity * Math.sin(E) - M) / (1 - eccentricity * Math.cos(E));
+    }
+    return E;
+}
+
+/**
+ * Calculates the tropical Saturn zodiac sign for a given calendar date
+ * using orbital elements for Earth and Saturn with Jupiter-Saturn perturbations.
+ */
+export function getSaturnSign(year: number, month: number, day: number) {
+    let y = year;
+    let m = month;
+    if (m <= 2) {
+        y -= 1;
+        m += 12;
+    }
+    const a = Math.floor(y / 100);
+    const b = 2 - a + Math.floor(a / 4);
+    const jd = Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + day + 0.5 + b - 1524.5;
+    const d2000 = jd - 2451543.5;
+    const T = (jd - 2451545.0) / 36525.0;
+    const RAD = Math.PI / 180;
+
+    // Earth heliocentric coordinates
+    const aE = 1.00000261 + 0.00000562 * T;
+    const eE = 0.01671123 - 0.00004392 * T;
+    const LE = 100.46457166 + 35999.37244981 * T;
+    const wE = 102.93768193 + 0.32327364 * T;
+    const EE = solveKeplerEquation(normalizeDegrees(LE - wE), eE);
+    const xEOrb = aE * (Math.cos(EE) - eE);
+    const yEOrb = aE * Math.sqrt(1 - eE * eE) * Math.sin(EE);
+    const wERad = wE * RAD;
+    const xE = xEOrb * Math.cos(wERad) - yEOrb * Math.sin(wERad);
+    const yE = xEOrb * Math.sin(wERad) + yEOrb * Math.cos(wERad);
+
+    // Jupiter & Saturn mean anomalies
+    const Mj = normalizeDegrees(19.8950 + 0.0830853001 * d2000) * RAD;
+    const MsDeg = normalizeDegrees(316.9670 + 0.0334442282 * d2000);
+    const Ms = MsDeg * RAD;
+
+    // Saturn orbital elements + Jupiter-Saturn perturbations
+    const aS = 9.55475;
+    const eS = 0.055546 - 9.499e-9 * d2000;
+    const iS = (2.4886 - 1.081e-7 * d2000) * RAD;
+    const nodeS = (113.6634 + 2.38980e-5 * d2000) * RAD;
+    const argS = (339.3939 + 2.97661e-5 * d2000) * RAD;
+    const ES = solveKeplerEquation(MsDeg, eS);
+    const xv = aS * (Math.cos(ES) - eS);
+    const yv = aS * Math.sqrt(1 - eS * eS) * Math.sin(ES);
+    const v = Math.atan2(yv, xv);
+    const r = Math.sqrt(xv * xv + yv * yv);
+
+    const xh = r * (Math.cos(nodeS) * Math.cos(v + argS) - Math.sin(nodeS) * Math.sin(v + argS) * Math.cos(iS));
+    const yh = r * (Math.sin(nodeS) * Math.cos(v + argS) + Math.cos(nodeS) * Math.sin(v + argS) * Math.cos(iS));
+    const zh = r * (Math.sin(v + argS) * Math.sin(iS));
+
+    let lonS = Math.atan2(yh, xh) / RAD;
+    const latS = Math.atan2(zh, Math.sqrt(xh * xh + yh * yh)) / RAD;
+
+    lonS += 0.812 * Math.sin(2 * Mj - 5 * Ms - 67.6 * RAD)
+        - 0.229 * Math.cos(2 * Mj - 4 * Ms - 2 * RAD)
+        + 0.119 * Math.sin(Mj - 2 * Ms - 3 * RAD)
+        + 0.046 * Math.sin(2 * Mj - 6 * Ms - 69 * RAD)
+        + 0.014 * Math.sin(Mj - 3 * Ms + 32 * RAD);
+
+    const xS = r * Math.cos(lonS * RAD) * Math.cos(latS * RAD);
+    const yS = r * Math.sin(lonS * RAD) * Math.cos(latS * RAD);
+
+    const lonTropical = normalizeDegrees(Math.atan2(yS - yE, xS - xE) / RAD);
+    const signIndex = Math.floor(lonTropical / 30) % 12;
+    return WESTERN_SIGNS[signIndex];
+}
+
+const TIMEZONE_COORDS: Record<string, [number, number]> = {
+    'Europe/Paris': [48.8566, 2.3522],
+    'Europe/London': [51.5074, -0.1278],
+    'Europe/Berlin': [52.52, 13.405],
+    'Europe/Madrid': [40.4168, -3.7038],
+    'Europe/Rome': [41.9028, 12.4964],
+    'Europe/Brussels': [50.8503, 4.3517],
+    'Europe/Zurich': [47.3769, 8.5417],
+    'Europe/Amsterdam': [52.3676, 4.9041],
+    'Europe/Lisbon': [38.7223, -9.1393],
+    'Europe/Athens': [37.9838, 23.7275],
+    'Europe/Moscow': [55.7558, 37.6173],
+    'America/New_York': [40.7128, -74.006],
+    'America/Chicago': [41.8781, -87.6298],
+    'America/Denver': [39.7392, -104.9903],
+    'America/Los_Angeles': [34.0522, -118.2437],
+    'America/Toronto': [43.6532, -79.3832],
+    'America/Montreal': [45.5017, -73.5673],
+    'America/Vancouver': [49.2827, -123.1207],
+    'America/Mexico_City': [19.4326, -99.1332],
+    'America/Sao_Paulo': [-23.5505, -46.6333],
+    'America/Argentina/Buenos_Aires': [-34.6037, -58.3816],
+    'Asia/Tokyo': [35.6762, 139.6503],
+    'Asia/Shanghai': [31.2304, 121.4737],
+    'Asia/Hong_Kong': [22.3193, 114.1694],
+    'Asia/Seoul': [37.5665, 126.978],
+    'Asia/Singapore': [1.3521, 103.8198],
+    'Asia/Dubai': [25.2048, 55.2708],
+    'Asia/Kolkata': [28.6139, 77.209],
+    'Asia/Bangkok': [13.7563, 100.5018],
+    'Asia/Ho_Chi_Minh': [10.8231, 106.6297],
+    'Australia/Sydney': [-33.8688, 151.2093],
+    'Australia/Melbourne': [-37.8136, 144.9631],
+    'Pacific/Auckland': [-36.8485, 174.7633],
+    'Africa/Cairo': [30.0444, 31.2357],
+    'Africa/Casablanca': [33.5731, -7.5898],
+    'Africa/Johannesburg': [-26.2041, 28.0473],
+};
+
+function getApproximateDeviceCoords(now: Date): [number, number] {
+    try {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (tz && TIMEZONE_COORDS[tz]) {
+            return TIMEZONE_COORDS[tz];
+        }
+        const lonFromOffset = (-now.getTimezoneOffset() / 60) * 15;
+        if (tz?.startsWith('Europe/')) return [48.0, lonFromOffset];
+        if (tz?.startsWith('America/')) return [38.0, lonFromOffset];
+        if (tz?.startsWith('Asia/')) return [34.0, lonFromOffset];
+        if (tz?.startsWith('Australia/')) return [-33.0, lonFromOffset];
+        if (tz?.startsWith('Africa/')) return [10.0, lonFromOffset];
+        if (tz?.startsWith('Pacific/')) return [-15.0, lonFromOffset];
+        return [40.0, lonFromOffset];
+    } catch {
+        return [40.0, (-now.getTimezoneOffset() / 60) * 15];
+    }
+}
+
+/**
+ * Determines whether it is currently night time (before sunrise or at/after sunset)
+ * based on device local time and NOAA solar sunset/sunrise calculation.
+ */
+export function isNightTime(now: Date = new Date()): boolean {
+    const [lat, lon] = getApproximateDeviceCoords(now);
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const day = now.getDate();
+
+    const start = Date.UTC(year, 0, 0);
+    const current = Date.UTC(year, month - 1, day);
+    const doy = Math.floor((current - start) / 86400000);
+
+    const RAD = Math.PI / 180;
+    const gamma = (2 * Math.PI / 365) * (doy - 1);
+    const eqtime = 229.18 * (
+        0.000075 +
+        0.001868 * Math.cos(gamma) -
+        0.032077 * Math.sin(gamma) -
+        0.014615 * Math.cos(2 * gamma) -
+        0.040849 * Math.sin(2 * gamma)
+    );
+    const decl =
+        0.006918 -
+        0.399912 * Math.cos(gamma) +
+        0.070257 * Math.sin(gamma) -
+        0.006758 * Math.cos(2 * gamma) +
+        0.000907 * Math.sin(2 * gamma) -
+        0.002697 * Math.cos(3 * gamma) +
+        0.00148 * Math.sin(3 * gamma);
+
+    const latRad = lat * RAD;
+    const zenith = 90.833 * RAD;
+    const cosHA = (Math.cos(zenith) / (Math.cos(latRad) * Math.cos(decl))) - Math.tan(latRad) * Math.tan(decl);
+
+    if (cosHA > 1) return true;   // Polar night
+    if (cosHA < -1) return false; // Polar day
+
+    const haDeg = Math.acos(cosHA) / RAD;
+    const sunriseMinUTC = 720 - 4 * (lon + haDeg) - eqtime;
+    const sunsetMinUTC = 720 - 4 * (lon - haDeg) - eqtime;
+
+    const midnightUTC = Date.UTC(year, month - 1, day, 0, 0, 0);
+    const sunriseMs = midnightUTC + sunriseMinUTC * 60000;
+    const sunsetMs = midnightUTC + sunsetMinUTC * 60000;
+    const nowMs = now.getTime();
+
+    return nowMs < sunriseMs || nowMs >= sunsetMs;
+}
+
