@@ -6,6 +6,14 @@ import { getEarthSign, getWesternSign, getEarthMonthSign, checkEarthSignCompatib
 import { EarthSignEmoji } from '../components/ZodiacEmoji';
 import { useSettings } from '../context/SettingsContext';
 import { getMoonPhase } from '../engine/moonPhase';
+import PlanetaryPlacementWheel from '../components/PlanetaryPlacementWheel';
+import SunTransitBanner from '../components/SunTransitBanner';
+import {
+    calculatePlanetaryPlacements,
+    calculatePlanetaryAspects,
+    calculateSkyAspects,
+    evaluateSunSignGeneralTransits,
+} from '../engine/planetaryAspects';
 
 const getOrdinal = (n: number, lang: string) => {
     if (lang === 'fr') return n + (n === 1 ? "er" : "e");
@@ -38,6 +46,19 @@ const getCycleColor = (cycle: number | string, profileLp?: number | string) => {
 };
 
 const CALENDAR_STATE_KEY = 'matrixCalendarState';
+
+const renderWith28Composite = (value: number | string, unreducedValue?: number) => {
+    if (unreducedValue === 28) {
+        return (
+            <>
+                <span style={{ color: 'var(--text-tertiary)' }}>28</span>
+                <span style={{ color: 'var(--border-color)', margin: '0 2px' }}>/</span>
+                <span>1</span>
+            </>
+        );
+    }
+    return value;
+};
 
 interface CalendarViewState {
     viewMode: 'Days' | 'Months' | 'Years';
@@ -666,7 +687,7 @@ export default function Calendar() {
                 </div>
 
                 {/* Details Panel */}
-                <div style={{ height: '100%', width: '100%', display: 'flex', flexDirection: 'column' }}>
+                <div style={{ height: '100%', width: '100%', display: 'flex', flexDirection: 'column', gap: 'var(--spacing-md)' }}>
                     {viewMode === 'Days' && dayReading && (() => {
                         let detailEarthColor = 'inherit';
                         let detailSkyColor = 'inherit';
@@ -814,11 +835,11 @@ export default function Calendar() {
                                         }}>
                                             <div style={{ minWidth: 0, overflow: 'hidden' }}>
                                                 <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('Personal Day')}</div>
-                                                <div style={{ fontSize: 'clamp(1.25rem, 2.2vw, 1.5rem)', fontWeight: 800, color: getCycleColor(pCycles.personalDay, exportedProfile.lifepath), lineHeight: 1.1 }}>{pCycles.personalDay}</div>
+                                                <div style={{ fontSize: 'clamp(1.25rem, 2.2vw, 1.5rem)', fontWeight: 800, color: getCycleColor(pCycles.personalDay, exportedProfile.lifepath), lineHeight: 1.1 }}>{renderWith28Composite(pCycles.personalDay, pCycles.personalDayUnreduced)}</div>
                                             </div>
                                             <div style={{ minWidth: 0, overflow: 'hidden' }}>
                                                 <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('Personal Month')}</div>
-                                                <div style={{ fontSize: 'clamp(1.25rem, 2.2vw, 1.5rem)', fontWeight: 800, color: getCycleColor(pCycles.personalMonth, exportedProfile.lifepath), lineHeight: 1.1 }}>{pCycles.personalMonth}</div>
+                                                <div style={{ fontSize: 'clamp(1.25rem, 2.2vw, 1.5rem)', fontWeight: 800, color: getCycleColor(pCycles.personalMonth, exportedProfile.lifepath), lineHeight: 1.1 }}>{renderWith28Composite(pCycles.personalMonth, pCycles.personalMonthUnreduced)}</div>
                                             </div>
                                             <div style={{ minWidth: 0, overflow: 'hidden' }}>
                                                 <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('Age')}</div>
@@ -855,7 +876,8 @@ export default function Calendar() {
                     })()}
 
                     {viewMode === 'Months' && (() => {
-                        const uMonth = reduceCycle(selectedMonth + reduceCycle(currentYear));
+                        const uMonthRaw = selectedMonth + reduceCycle(currentYear);
+                        const uMonth = reduceCycle(uMonthRaw);
                         const monthName = new Date(currentYear, selectedMonth - 1, 1).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-US', { month: 'long' });
                         const selectedMonthYearSign = getEarthSign(currentYear, selectedMonth, 15);
                         const selectedMonthSkySign = getWesternSign(selectedMonth, 15);
@@ -904,7 +926,7 @@ export default function Calendar() {
                                 }}>
                                     <div style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', fontWeight: 600 }}>{t('Universal Month')}</div>
                                     <div style={{ fontSize: 'clamp(2.6rem, 4vw, 3.8rem)', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.1, margin: '4px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                        {uMonth}
+                                        {renderWith28Composite(uMonth, uMonthRaw)}
                                     </div>
                                     <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                         {selectedMonth} + {reduceCycle(currentYear)} ({currentYear})
@@ -938,8 +960,8 @@ export default function Calendar() {
                                     return (
                                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border-color)', width: '100%', minWidth: 0, overflow: 'hidden' }}>
                                             <div style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600 }}>{t('Personal Month')}</div>
-                                            <div style={{ fontSize: '2rem', fontWeight: 800, color: getCycleColor(pCycles.personalMonth, exportedProfile.lifepath), lineHeight: 1.1, marginTop: '2px' }}>{pCycles.personalMonth}</div>
-                                            <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>{t('Personal Year')}: {pCycles.personalYear}</div>
+                                            <div style={{ fontSize: '2rem', fontWeight: 800, color: getCycleColor(pCycles.personalMonth, exportedProfile.lifepath), lineHeight: 1.1, marginTop: '2px' }}>{renderWith28Composite(pCycles.personalMonth, pCycles.personalMonthUnreduced)}</div>
+                                            <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>{t('Personal Year')}: {renderWith28Composite(pCycles.personalYear, pCycles.personalYearUnreduced)}</div>
                                         </div>
                                     );
                                 })() : null}
@@ -948,6 +970,7 @@ export default function Calendar() {
                     })()}
 
                     {viewMode === 'Years' && (() => {
+                        const uYearSum = Math.abs(selectedYear).toString().split('').reduce((acc, d) => acc + parseInt(d, 10), 0);
                         const uYear = reduceCycle(selectedYear);
                         const eSign = getEarthSign(selectedYear, 6, 1); // majority of the year
 
@@ -1009,7 +1032,7 @@ export default function Calendar() {
                                 }}>
                                     <div style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-secondary)', fontWeight: 600 }}>{t('Universal Year')}</div>
                                     <div style={{ fontSize: 'clamp(2.6rem, 4vw, 3.8rem)', fontWeight: 800, color: 'var(--text-main)', lineHeight: 1.1, margin: '4px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                        {uYear}
+                                        {renderWith28Composite(uYear, uYearSum)}
                                     </div>
                                     <div style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)', wordBreak: 'break-word' }}>
                                         {language === 'fr' ? 'Somme théosophique de l\'année' : 'Theosophical sum of the year'}
@@ -1029,12 +1052,118 @@ export default function Calendar() {
                                     return (
                                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border-color)', width: '100%', minWidth: 0, overflow: 'hidden' }}>
                                             <div style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600 }}>{t('Personal Year')}</div>
-                                            <div style={{ fontSize: '2rem', fontWeight: 800, color: getCycleColor(pCycles.personalYear, exportedProfile.lifepath), lineHeight: 1.1, marginTop: '2px' }}>{pCycles.personalYear}</div>
+                                            <div style={{ fontSize: '2rem', fontWeight: 800, color: getCycleColor(pCycles.personalYear, exportedProfile.lifepath), lineHeight: 1.1, marginTop: '2px' }}>{renderWith28Composite(pCycles.personalYear, pCycles.personalYearUnreduced)}</div>
                                             <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '2px', textAlign: 'center', wordBreak: 'break-word' }}>{language === 'en' ? `from your birthday in ${pCycles.lastBirthdayYear}` : `depuis votre anniversaire en ${pCycles.lastBirthdayYear}`}</div>
                                         </div>
                                     );
                                 })() : null}
                             </div>
+                        );
+                    })()}
+
+                    {/* Exported Profile: Planetary Aspects (Years = long, Months = medium, Days = wheel + exact aspects) */}
+                    {exportedProfile && (() => {
+                        const natalPlacements = calculatePlanetaryPlacements(
+                            new Date(exportedProfile.year, exportedProfile.month - 1, exportedProfile.day)
+                        );
+                        const natalSunSignIndex = natalPlacements.find((p) => p.id === 'Sun')?.signIndex ?? 0;
+
+                        if (viewMode === 'Days') {
+                            const selectedDate = new Date(currentYear, currentMonth - 1, selectedDay || 1);
+                            const now = new Date();
+                            const isToday =
+                                selectedDate.getFullYear() === now.getFullYear() &&
+                                selectedDate.getMonth() === now.getMonth() &&
+                                selectedDate.getDate() === now.getDate();
+                            const refPlacements = calculatePlanetaryPlacements(selectedDate);
+                            const dayAspects = calculatePlanetaryAspects(natalPlacements, refPlacements, selectedDate);
+                            const sunTransit = evaluateSunSignGeneralTransits(natalSunSignIndex, refPlacements);
+
+                            return (
+                                <>
+                                    <div className="card" style={{ padding: 'var(--spacing-md)', width: '100%', boxSizing: 'border-box' }}>
+                                        <PlanetaryPlacementWheel
+                                            natalPlacements={natalPlacements}
+                                            referencePlacements={refPlacements}
+                                            aspects={dayAspects}
+                                            referenceDate={selectedDate}
+                                            isReferenceToday={isToday}
+                                            sunTransit={sunTransit}
+                                        />
+                                    </div>
+                                </>
+                            );
+                        }
+
+                        if (viewMode === 'Months') {
+                            const monthMid = new Date(currentYear, selectedMonth - 1, 15);
+                            const sunTransit = evaluateSunSignGeneralTransits(natalSunSignIndex, calculatePlanetaryPlacements(monthMid));
+
+                            return (
+                                <>
+                                    {sunTransit.status !== 'Neutral' && (
+                                        <SunTransitBanner evaluation={sunTransit} />
+                                    )}
+                                </>
+                            );
+                        }
+
+                        if (viewMode === 'Years') {
+                            const yearMid = new Date(selectedYear, 5, 15);
+                            const sunTransit = evaluateSunSignGeneralTransits(natalSunSignIndex, calculatePlanetaryPlacements(yearMid));
+
+                            return (
+                                <>
+                                    {sunTransit.status !== 'Neutral' && (
+                                        <SunTransitBanner evaluation={sunTransit} />
+                                    )}
+                                </>
+                            );
+                        }
+
+                        return null;
+                    })()}
+
+                    {/* Basic Calendar (No Exported Profile): Current Sky Wheel & Aspects for Daily View relative to device time */}
+                    {!exportedProfile && viewMode === 'Days' && (() => {
+                        const now = new Date();
+                        const skyDate = new Date(
+                            currentYear,
+                            currentMonth - 1,
+                            selectedDay || 1,
+                            now.getHours(),
+                            now.getMinutes(),
+                            now.getSeconds()
+                        );
+                        const isToday =
+                            skyDate.getFullYear() === now.getFullYear() &&
+                            skyDate.getMonth() === now.getMonth() &&
+                            skyDate.getDate() === now.getDate();
+                        const timeLabel = skyDate.toLocaleTimeString(language === 'fr' ? 'fr-FR' : 'en-US', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                        });
+                        const skyPlacements = calculatePlanetaryPlacements(skyDate, true);
+                        const skyAspects = calculateSkyAspects(skyPlacements, skyDate);
+
+                        return (
+                            <>
+                                <div className="card" style={{ padding: 'var(--spacing-md)', width: '100%', boxSizing: 'border-box' }}>
+                                    <PlanetaryPlacementWheel
+                                        natalPlacements={skyPlacements}
+                                        referencePlacements={skyPlacements}
+                                        aspects={skyAspects}
+                                        referenceDate={skyDate}
+                                        isReferenceToday={isToday}
+                                        title={language === 'fr' ? 'Ciel du Jour & Aspects' : 'Current Sky & Aspects'}
+                                        subtitle={
+                                            language === 'fr'
+                                                ? `Heure de l'appareil (${timeLabel})`
+                                                : `Device time (${timeLabel})`
+                                        }
+                                    />
+                                </div>
+                            </>
                         );
                     })()}
 

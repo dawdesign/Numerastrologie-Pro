@@ -183,7 +183,9 @@ export function calculatePersonalCycles(birthMonth: number, birthDay: number, cu
         personalYear: personalYearString,
         personalYearUnreduced: personalYearResult.unreduced,
         personalMonth,
+        personalMonthUnreduced: pmRaw,
         personalDay,
+        personalDayUnreduced: pdRaw,
         lastBirthdayYear,
         effectiveMonth
     };

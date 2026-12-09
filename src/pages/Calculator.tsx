@@ -13,6 +13,8 @@ import { EarthSignEmoji } from '../components/ZodiacEmoji';
 import { fetchWikiSearch, fetchWikiEntityDetails } from '../engine/wikiFetcher';
 import type { WikiSearchResult } from '../engine/wikiFetcher';
 import { useSettings } from '../context/SettingsContext';
+import PlanetaryPlacementWheel from '../components/PlanetaryPlacementWheel';
+import { calculatePlanetaryPlacements, calculatePlanetaryAspects, calculateSkyAspects, evaluateSunSignGeneralTransits } from '../engine/planetaryAspects';
 
 const getOrdinal = (n: number, lang: string) => {
     if (lang === 'fr') return n + (n === 1 ? "er" : "e");
@@ -1313,6 +1315,22 @@ export default function Calculator() {
                         const displayedIndex = isSaturn ? reading.saturnSignIndex : reading.skySignIndex;
                         const displayedCompatColor = isSaturn ? reading.saturnSignVsTodayColor : reading.skySignVsTodayColor;
                         const displayedCompatLabel = isSaturn ? reading.saturnSignVsTodayCompat : reading.skySignVsTodayCompat;
+                        const showSameSignOutline = !isSaturn && showCompatOutlines && reading.isSameSkySign;
+                        const sunTransitEval = !isSaturn
+                            ? (() => {
+                                const natalDate = new Date(parseInt(year, 10) || 2000, (parseInt(month, 10) || 1) - 1, parseInt(day, 10) || 1);
+                                const natalSunSignIdx = calculatePlanetaryPlacements(natalDate).find((p) => p.id === 'Sun')?.signIndex ?? (reading.skySignIndex - 1);
+                                const refPlacements = calculatePlanetaryPlacements(new Date());
+                                return evaluateSunSignGeneralTransits(natalSunSignIdx, refPlacements);
+                            })()
+                            : null;
+                        const sunCardBorder = !isSaturn && sunTransitEval?.status === 'Expansion'
+                            ? '2px solid #22c55e'
+                            : !isSaturn && sunTransitEval?.status === 'Restriction'
+                            ? '2px solid #ef4444'
+                            : (showCompatOutlines && displayedCompatColor)
+                            ? `2px solid ${displayedCompatColor}`
+                            : undefined;
                         return (
                             <div style={{ position: 'relative', minWidth: 0 }}>
                                 <div className="card" style={{
@@ -1323,7 +1341,7 @@ export default function Calculator() {
                                     justifyContent: 'center',
                                     padding: 'clamp(12px, 3vw, var(--spacing-xl)) clamp(22px, 4vw, var(--spacing-lg))',
                                     textAlign: 'center',
-                                    border: (showCompatOutlines && displayedCompatColor) ? `2px solid ${displayedCompatColor}` : undefined,
+                                    border: sunCardBorder,
                                     transition: 'border-color 0.3s ease',
                                     height: '100%'
                                 }}>
@@ -1363,7 +1381,7 @@ export default function Calculator() {
                                         {getOrdinal(displayedIndex, language)} {t('sign')}
                                     </div>
                                 </div>
-                                {showCompatOutlines && displayedCompatColor && (
+                                {((isSaturn && showCompatOutlines && displayedCompatColor) || showSameSignOutline) && (
                                     <div style={{
                                         position: 'absolute', top: '0', left: '50%', transform: 'translate(-50%, -50%)',
                                         background: displayedCompatColor, color: '#fff', fontSize: 'clamp(0.5rem, 2vw, 0.7rem)', padding: '2px 6px', borderRadius: '12px', fontWeight: 600,
@@ -1677,6 +1695,45 @@ export default function Calculator() {
                             </>
                         )}
                     </div>
+
+                    {/* Planetary Placement Wheel & Clickable Drawer */}
+                    {reading && (() => {
+                        const natalDate = new Date(parseInt(year, 10) || 2000, (parseInt(month, 10) || 1) - 1, parseInt(day, 10) || 1);
+                        const refDate = new Date();
+                        const isSameDayAsRef =
+                            natalDate.getFullYear() === refDate.getFullYear() &&
+                            natalDate.getMonth() === refDate.getMonth() &&
+                            natalDate.getDate() === refDate.getDate();
+
+                        const natalPlacements = calculatePlanetaryPlacements(natalDate);
+                        const referencePlacements = isSameDayAsRef
+                            ? natalPlacements
+                            : calculatePlanetaryPlacements(refDate);
+                        const planetaryAspects = isSameDayAsRef
+                            ? calculateSkyAspects(natalPlacements, natalDate)
+                            : calculatePlanetaryAspects(natalPlacements, referencePlacements, refDate);
+                        const natalSunSignIdx = natalPlacements.find((p) => p.id === 'Sun')?.signIndex ?? (reading.skySignIndex - 1);
+                        const sunTransit = evaluateSunSignGeneralTransits(natalSunSignIdx, referencePlacements);
+                        return (
+                            <div className="card" style={{ gridColumn: '1 / -1', padding: 'clamp(12px, 3vw, var(--spacing-xl))', marginTop: 'var(--spacing-md)' }}>
+                                <PlanetaryPlacementWheel
+                                    natalPlacements={natalPlacements}
+                                    referencePlacements={referencePlacements}
+                                    aspects={planetaryAspects}
+                                    referenceDate={refDate}
+                                    isReferenceToday={true}
+                                    sunTransit={sunTransit}
+                                    subtitle={
+                                        isSameDayAsRef
+                                            ? language === 'fr'
+                                                ? "Positions planétaires du jour"
+                                                : "Today's sky placements"
+                                            : undefined
+                                    }
+                                />
+                            </div>
+                        );
+                    })()}
 
                     {/* Compatibility Section - Locked in free version */}
                     <div className="card" style={{ gridColumn: '1 / -1', padding: 'clamp(12px, 3vw, var(--spacing-xl))', marginTop: 'var(--spacing-md)' }}>
