@@ -1,7 +1,7 @@
 import LockedBox from '../components/LockedBox';
 import { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { calculateLifePath, reduceNumber, MASTER_NUMBERS, calculateLuckyNumber, calculatePersonalCycles, reduceCycle, calculateAge, isLuckyDateMatch, getDayOfYear } from '../engine/numerology';
+import { calculateLifePath, reduceNumber, MASTER_NUMBERS, calculateLuckyNumber, calculatePersonalCycles, reduceCycle, calculateAge, isLuckyDateMatch, getDayOfYear, getPersonalCycleColor } from '../engine/numerology';
 import { getEarthSign, getWesternSign, getEarthMonthSign, checkEarthSignCompatibility, checkWesternSignCompatibility } from '../engine/astrology';
 import { EarthSignEmoji } from '../components/ZodiacEmoji';
 import { useSettings } from '../context/SettingsContext';
@@ -20,29 +20,6 @@ const getOrdinal = (n: number, lang: string) => {
     const s = ["th", "st", "nd", "rd"];
     const v = n % 100;
     return n + (s[(v - 20) % 10] || s[v] || s[0]);
-};
-
-const getCycleColor = (cycle: number | string, profileLp?: number | string) => {
-    const cycleNum = typeof cycle === 'string' ? parseInt(cycle.split('/')[0], 10) : cycle;
-    if (cycleNum === 11) {
-        if (profileLp !== undefined) {
-            const lp = typeof profileLp === 'string' ? parseInt(profileLp.split('/')[0], 10) : profileLp;
-            if (lp === 1 || lp === 3 || lp === 7 || lp === 11 || lp === 22 || lp === 33) return 'var(--accent-light-green)';
-            if (lp === 9) return 'var(--accent-red)';
-        }
-        return 'inherit';
-    }
-    if (cycleNum === 22) {
-        if (profileLp !== undefined) {
-            const lp = typeof profileLp === 'string' ? parseInt(profileLp.split('/')[0], 10) : profileLp;
-            if (lp === 3 || lp === 6 || lp === 7 || lp === 8 || lp === 11 || lp === 22 || lp === 33) return 'var(--accent-light-green)';
-            if (lp === 5 || lp === 9) return 'var(--accent-red)';
-        }
-        return 'inherit';
-    }
-    if (cycleNum === 7 || cycleNum === 9) return 'var(--accent-red)';
-    if (cycleNum === 8) return 'var(--accent-orange, #f59e0b)';
-    return 'inherit';
 };
 
 const CALENDAR_STATE_KEY = 'matrixCalendarState';
@@ -835,11 +812,11 @@ export default function Calendar() {
                                         }}>
                                             <div style={{ minWidth: 0, overflow: 'hidden' }}>
                                                 <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('Personal Day')}</div>
-                                                <div style={{ fontSize: 'clamp(1.25rem, 2.2vw, 1.5rem)', fontWeight: 800, color: getCycleColor(pCycles.personalDay, exportedProfile.lifepath), lineHeight: 1.1 }}>{renderWith28Composite(pCycles.personalDay, pCycles.personalDayUnreduced)}</div>
+                                                <div style={{ fontSize: 'clamp(1.25rem, 2.2vw, 1.5rem)', fontWeight: 800, color: getPersonalCycleColor(pCycles.personalDay, pCycles.personalDayUnreduced), lineHeight: 1.1 }}>{renderWith28Composite(pCycles.personalDay, pCycles.personalDayUnreduced)}</div>
                                             </div>
                                             <div style={{ minWidth: 0, overflow: 'hidden' }}>
                                                 <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('Personal Month')}</div>
-                                                <div style={{ fontSize: 'clamp(1.25rem, 2.2vw, 1.5rem)', fontWeight: 800, color: getCycleColor(pCycles.personalMonth, exportedProfile.lifepath), lineHeight: 1.1 }}>{renderWith28Composite(pCycles.personalMonth, pCycles.personalMonthUnreduced)}</div>
+                                                <div style={{ fontSize: 'clamp(1.25rem, 2.2vw, 1.5rem)', fontWeight: 800, color: getPersonalCycleColor(pCycles.personalMonth, pCycles.personalMonthUnreduced), lineHeight: 1.1 }}>{renderWith28Composite(pCycles.personalMonth, pCycles.personalMonthUnreduced)}</div>
                                             </div>
                                             <div style={{ minWidth: 0, overflow: 'hidden' }}>
                                                 <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('Age')}</div>
@@ -960,7 +937,7 @@ export default function Calendar() {
                                     return (
                                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border-color)', width: '100%', minWidth: 0, overflow: 'hidden' }}>
                                             <div style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600 }}>{t('Personal Month')}</div>
-                                            <div style={{ fontSize: '2rem', fontWeight: 800, color: getCycleColor(pCycles.personalMonth, exportedProfile.lifepath), lineHeight: 1.1, marginTop: '2px' }}>{renderWith28Composite(pCycles.personalMonth, pCycles.personalMonthUnreduced)}</div>
+                                            <div style={{ fontSize: '2rem', fontWeight: 800, color: getPersonalCycleColor(pCycles.personalMonth, pCycles.personalMonthUnreduced), lineHeight: 1.1, marginTop: '2px' }}>{renderWith28Composite(pCycles.personalMonth, pCycles.personalMonthUnreduced)}</div>
                                             <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>{t('Personal Year')}: {renderWith28Composite(pCycles.personalYear, pCycles.personalYearUnreduced)}</div>
                                         </div>
                                     );
@@ -1052,7 +1029,7 @@ export default function Calendar() {
                                     return (
                                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 'auto', paddingTop: '10px', borderTop: '1px solid var(--border-color)', width: '100%', minWidth: 0, overflow: 'hidden' }}>
                                             <div style={{ fontSize: '0.7rem', textTransform: 'uppercase', color: 'var(--text-secondary)', fontWeight: 600 }}>{t('Personal Year')}</div>
-                                            <div style={{ fontSize: '2rem', fontWeight: 800, color: getCycleColor(pCycles.personalYear, exportedProfile.lifepath), lineHeight: 1.1, marginTop: '2px' }}>{renderWith28Composite(pCycles.personalYear, pCycles.personalYearUnreduced)}</div>
+                                            <div style={{ fontSize: '2rem', fontWeight: 800, color: getPersonalCycleColor(pCycles.personalYear, pCycles.personalYearUnreduced), lineHeight: 1.1, marginTop: '2px' }}>{renderWith28Composite(pCycles.personalYear, pCycles.personalYearUnreduced)}</div>
                                             <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '2px', textAlign: 'center', wordBreak: 'break-word' }}>{language === 'en' ? `from your birthday in ${pCycles.lastBirthdayYear}` : `depuis votre anniversaire en ${pCycles.lastBirthdayYear}`}</div>
                                         </div>
                                     );

@@ -192,6 +192,22 @@ export function calculatePersonalCycles(birthMonth: number, birthDay: number, cu
 }
 
 /**
+ * Returns the general polarity color for a personal cycle (no compatibility):
+ * - Positive (green): 3, 28/1
+ * - Negative (red): 7, 9, 11, 19/1, 22 (including 22/4)
+ * - Neutral: inherit
+ */
+export function getPersonalCycleColor(cycle: number | string, unreduced?: number): string {
+    const sVal = String(cycle).trim();
+    const cycleNum = parseInt(sVal.split('/')[0], 10);
+    if (unreduced === 28 || sVal === '28/1' || sVal === '28') return 'var(--accent-light-green)';
+    if (unreduced === 19 || sVal === '19/1') return 'var(--accent-red)';
+    if (cycleNum === 3) return 'var(--accent-light-green)';
+    if (cycleNum === 7 || cycleNum === 9 || cycleNum === 11 || cycleNum === 22) return 'var(--accent-red)';
+    return 'inherit';
+}
+
+/**
  * Calculates Universal Year, Month, and Day based on a given calendar date.
  */
 export function calculateUniversalCycles(currentMonth: number, currentDay: number, currentYear: number) {

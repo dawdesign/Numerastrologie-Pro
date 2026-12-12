@@ -2,7 +2,7 @@ import { Lock, ChevronLeft, ChevronRight } from 'lucide-react';
 import LockedBox from '../components/LockedBox';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { calculateLifePath, reduceNumber, MASTER_NUMBERS, calculatePersonalCycles, calculateLuckyNumber, calculateUniversalCycles, reduceCycle, calculateAge, isLuckyDateMatch, getDayOfYear } from '../engine/numerology';
+import { calculateLifePath, reduceNumber, MASTER_NUMBERS, calculatePersonalCycles, calculateLuckyNumber, calculateUniversalCycles, reduceCycle, calculateAge, isLuckyDateMatch, getDayOfYear, getPersonalCycleColor } from '../engine/numerology';
 import { getEarthSign, getLunarYear, getWesternSign, getSaturnSign, isNightTime, WESTERN_SIGNS, getEarthMonthSign, EARTH_SIGNS, checkEarthSignCompatibility, checkWesternSignCompatibility } from '../engine/astrology';
 import { COUNTRIES_FOUNDING_DATA } from '../data/countriesData';
 import { CLUBS_FOUNDING_DATA } from '../data/clubsData';
@@ -181,11 +181,18 @@ export default function Calculator() {
         try {
             const dt = new Date(2000, m - 1, d);
             dt.setFullYear(y);
-            const str = dt.toLocaleDateString(language === 'fr' ? 'fr-FR' : 'en-US', {
+            const locale = language === 'fr' ? 'fr-FR' : 'en-US';
+            const options: Intl.DateTimeFormatOptions = {
                 day: 'numeric',
                 month: 'long',
                 year: 'numeric'
-            });
+            };
+            const str = y <= 0
+                ? new Intl.DateTimeFormat(locale, options)
+                    .formatToParts(dt)
+                    .map(p => (p.type === 'year' ? String(y) : p.value))
+                    .join('')
+                : dt.toLocaleDateString(locale, options);
             if (str && str !== 'Invalid Date') {
                 return str;
             }
@@ -347,29 +354,6 @@ export default function Calculator() {
         if (match === 'Enem' || match === 'Bad' || match === 'Enemy') return 'var(--accent-red)';
         if (match === '50') return 'var(--accent-yellow)';
         return 'var(--text-main)';
-    };
-
-    const getCycleColor = (cycle: number | string, profileLp?: number | string) => {
-        const cycleNum = typeof cycle === 'string' ? parseInt(cycle.split('/')[0], 10) : cycle;
-        if (cycleNum === 11) {
-            if (profileLp !== undefined) {
-                const lp = typeof profileLp === 'string' ? parseInt(profileLp.split('/')[0], 10) : profileLp;
-                if (lp === 1 || lp === 3 || lp === 7 || lp === 11 || lp === 22 || lp === 33) return 'var(--accent-light-green)';
-                if (lp === 9) return 'var(--accent-red)';
-            }
-            return 'inherit';
-        }
-        if (cycleNum === 22) {
-            if (profileLp !== undefined) {
-                const lp = typeof profileLp === 'string' ? parseInt(profileLp.split('/')[0], 10) : profileLp;
-                if (lp === 3 || lp === 6 || lp === 7 || lp === 8 || lp === 11 || lp === 22 || lp === 33) return 'var(--accent-light-green)';
-                if (lp === 5 || lp === 9) return 'var(--accent-red)';
-            }
-            return 'inherit';
-        }
-        if (cycleNum === 7 || cycleNum === 9) return 'var(--accent-red)';
-        if (cycleNum === 8) return 'var(--accent-orange, #f59e0b)';
-        return 'inherit';
     };
 
     useEffect(() => {
@@ -1313,24 +1297,51 @@ export default function Calculator() {
                         const isSaturn = activeSkySignMode === 'saturn';
                         const displayedSign = isSaturn ? reading.saturnSign : reading.skySign;
                         const displayedIndex = isSaturn ? reading.saturnSignIndex : reading.skySignIndex;
-                        const displayedCompatColor = isSaturn ? reading.saturnSignVsTodayColor : reading.skySignVsTodayColor;
-                        const displayedCompatLabel = isSaturn ? reading.saturnSignVsTodayCompat : reading.skySignVsTodayCompat;
-                        const showSameSignOutline = !isSaturn && showCompatOutlines && reading.isSameSkySign;
-                        const sunTransitEval = !isSaturn
-                            ? (() => {
-                                const natalDate = new Date(parseInt(year, 10) || 2000, (parseInt(month, 10) || 1) - 1, parseInt(day, 10) || 1);
-                                const natalSunSignIdx = calculatePlanetaryPlacements(natalDate).find((p) => p.id === 'Sun')?.signIndex ?? (reading.skySignIndex - 1);
-                                const refPlacements = calculatePlanetaryPlacements(new Date());
-                                return evaluateSunSignGeneralTransits(natalSunSignIdx, refPlacements);
-                            })()
-                            : null;
-                        const sunCardBorder = !isSaturn && sunTransitEval?.status === 'Expansion'
-                            ? '2px solid #22c55e'
-                            : !isSaturn && sunTransitEval?.status === 'Restriction'
-                            ? '2px solid #ef4444'
-                            : (showCompatOutlines && displayedCompatColor)
-                            ? `2px solid ${displayedCompatColor}`
-                            : undefined;
+                        const getBorderColor = (forSaturn: boolean): string | undefined => {
+                            if (!showCompatOutlines) return undefined;
+                            const natalDate = new Date(parseInt(year, 10) || 2000, (parseInt(month, 10) || 1) - 1, parseInt(day, 10) || 1);
+                            const refDate = new Date();
+                            const natalPlacements = calculatePlanetaryPlacements(natalDate);
+                            const refPlacements = calculatePlanetaryPlacements(refDate);
+
+                            if (forSaturn) {
+                                // Saturn card: strictly follow precise active aspects targeting natal Saturn (e.g. Saturn Return within ±2.5°)
+                                const matchingAspects = calculatePlanetaryAspects(natalPlacements, refPlacements, refDate)
+                                    .filter((a) => a.natalPlanet === 'Saturn');
+                                if (matchingAspects.length === 0) return undefined;
+                                const net = matchingAspects.reduce(
+                                    (sum, a) => sum + (a.polarity === 'positive' ? 1 : -1),
+                                    0
+                                );
+                                if (net > 0) return '#22c55e';
+                                if (net < 0) return '#ef4444';
+                                return '#eab308';
+                            }
+
+                            // Sun card: follow Sun Sign Transit (matches SunTransitBanner, e.g. Jupiter in Leo = Expansion)
+                            const sunSignIdx = natalPlacements.find((p) => p.id === 'Sun')?.signIndex ?? (reading.skySignIndex - 1);
+                            const transitEval = evaluateSunSignGeneralTransits(sunSignIdx, refPlacements);
+                            if (transitEval.status === 'Expansion') return '#22c55e';
+                            if (transitEval.status === 'Restriction') return '#ef4444';
+
+                            // Otherwise check precise active aspects targeting natal Sun
+                            const sunAspects = calculatePlanetaryAspects(natalPlacements, refPlacements, refDate)
+                                .filter((a) => a.natalPlanet === 'Sun');
+                            if (sunAspects.length > 0) {
+                                const net = sunAspects.reduce(
+                                    (sum, a) => sum + (a.polarity === 'positive' ? 1 : -1),
+                                    0
+                                );
+                                if (net > 0) return '#22c55e';
+                                if (net < 0) return '#ef4444';
+                                return '#eab308';
+                            }
+
+                            return reading.isSameSkySign ? 'var(--accent-dark-green)' : undefined;
+                        };
+                        const activeBorderColor = getBorderColor(isSaturn);
+                        const skyCardBorder = activeBorderColor ? `2px solid ${activeBorderColor}` : undefined;
+                        const hiddenBorderColor = getBorderColor(!isSaturn);
                         return (
                             <div style={{ position: 'relative', minWidth: 0 }}>
                                 <div className="card" style={{
@@ -1341,7 +1352,7 @@ export default function Calculator() {
                                     justifyContent: 'center',
                                     padding: 'clamp(12px, 3vw, var(--spacing-xl)) clamp(22px, 4vw, var(--spacing-lg))',
                                     textAlign: 'center',
-                                    border: sunCardBorder,
+                                    border: skyCardBorder,
                                     transition: 'border-color 0.3s ease',
                                     height: '100%'
                                 }}>
@@ -1353,12 +1364,12 @@ export default function Calculator() {
                                             position: 'absolute',
                                             top: '50%',
                                             transform: 'translateY(-50%)',
-                                            ...(isSaturn ? { left: '4px' } : { right: '4px' }),
+                                            ...(isSaturn ? { left: '0px' } : { right: '0px' }),
                                             background: 'transparent',
                                             border: 'none',
-                                            color: 'var(--text-tertiary)',
+                                            color: hiddenBorderColor ?? 'var(--text-tertiary)',
                                             cursor: 'pointer',
-                                            padding: '4px',
+                                            padding: '10px',
                                             display: 'flex',
                                             alignItems: 'center',
                                             justifyContent: 'center',
@@ -1381,15 +1392,6 @@ export default function Calculator() {
                                         {getOrdinal(displayedIndex, language)} {t('sign')}
                                     </div>
                                 </div>
-                                {((isSaturn && showCompatOutlines && displayedCompatColor) || showSameSignOutline) && (
-                                    <div style={{
-                                        position: 'absolute', top: '0', left: '50%', transform: 'translate(-50%, -50%)',
-                                        background: displayedCompatColor, color: '#fff', fontSize: 'clamp(0.5rem, 2vw, 0.7rem)', padding: '2px 6px', borderRadius: '12px', fontWeight: 600,
-                                        whiteSpace: 'nowrap', zIndex: 10
-                                    }}>
-                                        {t(displayedCompatLabel)}
-                                    </div>
-                                )}
                             </div>
                         );
                     })()}
@@ -1647,7 +1649,7 @@ export default function Calculator() {
                                                 <div style={{ fontSize: 'clamp(0.68rem, 2.3vw, 0.85rem)', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: 'var(--spacing-xs)', fontWeight: 600, minHeight: '2.4em', display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
                                                     {t('Personal Year')}
                                                 </div>
-                                                <div style={{ fontSize: 'clamp(1.6rem, 6vw, 2.5rem)', fontWeight: 800, color: getCycleColor(reading.personalCycles.personalYear, reading.lifepath), minHeight: '1.2em', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                <div style={{ fontSize: 'clamp(1.6rem, 6vw, 2.5rem)', fontWeight: 800, color: getPersonalCycleColor(reading.personalCycles.personalYear, reading.personalCycles.personalYearUnreduced), minHeight: '1.2em', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                                     {reading.personalCycles.personalYearUnreduced !== reading.personalCycles.personalYear && typeof reading.personalCycles.personalYear !== 'string' ? (
                                                         <>
                                                             <span style={{ color: 'var(--text-tertiary)' }}>{reading.personalCycles.personalYearUnreduced}</span>
@@ -1667,7 +1669,7 @@ export default function Calculator() {
                                                 <div style={{ fontSize: 'clamp(0.68rem, 2.3vw, 0.85rem)', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: 'var(--spacing-xs)', fontWeight: 600, minHeight: '2.4em', display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
                                                     {t('Personal Month')}
                                                 </div>
-                                                <div style={{ fontSize: 'clamp(1.6rem, 6vw, 2.5rem)', fontWeight: 800, color: getCycleColor(reading.personalCycles.personalMonth, reading.lifepath), minHeight: '1.2em', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                <div style={{ fontSize: 'clamp(1.6rem, 6vw, 2.5rem)', fontWeight: 800, color: getPersonalCycleColor(reading.personalCycles.personalMonth, reading.personalCycles.personalMonthUnreduced), minHeight: '1.2em', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                                     {reading.personalCycles.personalMonth}
                                                 </div>
                                                 <div style={{ fontSize: 'clamp(0.68rem, 2.2vw, 0.8rem)', color: 'var(--text-tertiary)', marginTop: '4px', minHeight: '2.4em', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', textAlign: 'center' }}>
@@ -1681,7 +1683,7 @@ export default function Calculator() {
                                                 <div style={{ fontSize: 'clamp(0.68rem, 2.3vw, 0.85rem)', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: 'var(--spacing-xs)', fontWeight: 600, minHeight: '2.4em', display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
                                                     {t('Personal Day')}
                                                 </div>
-                                                <div style={{ fontSize: 'clamp(1.6rem, 6vw, 2.5rem)', fontWeight: 800, color: getCycleColor(reading.personalCycles.personalDay, reading.lifepath), minHeight: '1.2em', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                <div style={{ fontSize: 'clamp(1.6rem, 6vw, 2.5rem)', fontWeight: 800, color: getPersonalCycleColor(reading.personalCycles.personalDay, reading.personalCycles.personalDayUnreduced), minHeight: '1.2em', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                                     {reading.personalCycles.personalDay}
                                                 </div>
                                                 <div style={{ fontSize: 'clamp(0.68rem, 2.2vw, 0.8rem)', color: 'var(--text-tertiary)', marginTop: '4px', minHeight: '2.4em', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', textAlign: 'center' }}>
