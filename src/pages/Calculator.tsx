@@ -23,6 +23,12 @@ const getOrdinal = (n: number, lang: string) => {
     return n + (s[(v - 20) % 10] || s[v] || s[0]);
 };
 
+const createFullYearDate = (year: number, month: number, day: number) => {
+    const dt = new Date(2000, month - 1, day);
+    dt.setFullYear(year, month - 1, day);
+    return dt;
+};
+
 function getElement(lunarYear: number, t: (k: string) => string): { name: string, emoji: string } {
     const digit = ((lunarYear % 10) + 10) % 10;
     if (digit === 0 || digit === 1) return { name: t('Metal'), emoji: '🪙' };
@@ -285,7 +291,7 @@ export default function Calculator() {
         if (valRaw.indexOf('-') > 0) {
             valRaw = valRaw[0] + valRaw.slice(1).replace(/-/g, '');
         }
-        const maxLen = valRaw.startsWith('-') ? 5 : 4;
+        const maxLen = valRaw.startsWith('-') ? 7 : 6;
         if (valRaw.length > maxLen) {
             valRaw = valRaw.slice(0, maxLen);
         }
@@ -1235,7 +1241,7 @@ export default function Calculator() {
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                     <input
                         type="text"
-                        inputMode="numeric"
+                        inputMode="text"
                         ref={yearInputRef}
                         value={year}
                         onChange={handleYearInputChange}
@@ -1245,7 +1251,7 @@ export default function Calculator() {
                         style={{
                             fontSize: 'clamp(1.6rem, 7vw, 2.5rem)',
                             color: 'var(--text-secondary)',
-                            width: 'clamp(76px, 22vw, 100px)',
+                            width: 'clamp(88px, 25vw, 120px)',
                             background: 'transparent',
                             border: 'none',
                             outline: 'none',
@@ -1299,7 +1305,12 @@ export default function Calculator() {
                         const displayedIndex = isSaturn ? reading.saturnSignIndex : reading.skySignIndex;
                         const getBorderColor = (forSaturn: boolean): string | undefined => {
                             if (!showCompatOutlines) return undefined;
-                            const natalDate = new Date(parseInt(year, 10) || 2000, (parseInt(month, 10) || 1) - 1, parseInt(day, 10) || 1);
+                            const parsedY = parseInt(String(year), 10);
+                            const natalDate = createFullYearDate(
+                                Number.isNaN(parsedY) ? 2000 : parsedY,
+                                parseInt(String(month), 10) || 1,
+                                parseInt(String(day), 10) || 1
+                            );
                             const refDate = new Date();
                             const natalPlacements = calculatePlanetaryPlacements(natalDate);
                             const refPlacements = calculatePlanetaryPlacements(refDate);
@@ -1700,7 +1711,12 @@ export default function Calculator() {
 
                     {/* Planetary Placement Wheel & Clickable Drawer */}
                     {reading && (() => {
-                        const natalDate = new Date(parseInt(year, 10) || 2000, (parseInt(month, 10) || 1) - 1, parseInt(day, 10) || 1);
+                        const parsedY = parseInt(String(year), 10);
+                        const natalDate = createFullYearDate(
+                            Number.isNaN(parsedY) ? 2000 : parsedY,
+                            parseInt(String(month), 10) || 1,
+                            parseInt(String(day), 10) || 1
+                        );
                         const refDate = new Date();
                         const isSameDayAsRef =
                             natalDate.getFullYear() === refDate.getFullYear() &&

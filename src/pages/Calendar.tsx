@@ -74,8 +74,25 @@ const loadInitialCalendarState = (): CalendarViewState => {
     return fallback;
 };
 
+const createFullYearDate = (year: number, monthIndex: number, day: number, hours = 12, minutes = 0, seconds = 0) => {
+    const dt = new Date(2000, 0, 1, hours, minutes, seconds, 0);
+    dt.setFullYear(year, monthIndex, day);
+    return dt;
+};
+
+const formatDateWithFullYear = (dt: Date, locale: string, options: Intl.DateTimeFormatOptions) => {
+    const y = dt.getFullYear();
+    if (y <= 0) {
+        return new Intl.DateTimeFormat(locale, options)
+            .formatToParts(dt)
+            .map(p => (p.type === 'year' ? String(y) : p.value))
+            .join('');
+    }
+    return dt.toLocaleDateString(locale, options);
+};
+
 const clampDay = (day: number, year: number, month: number) => {
-    const maxDays = new Date(year, month, 0).getDate();
+    const maxDays = createFullYearDate(year, month, 0).getDate();
     return Math.min(day, maxDays);
 };
 
@@ -91,10 +108,21 @@ export default function Calendar() {
     const initialState = useMemo(() => loadInitialCalendarState(), []);
     const [viewMode, setViewMode] = useState<'Days' | 'Months' | 'Years'>(initialState.viewMode);
     const [currentYear, setCurrentYear] = useState(initialState.currentYear);
+    const [yearInput, setYearInput] = useState(String(initialState.currentYear));
     const [currentMonth, setCurrentMonth] = useState(initialState.currentMonth); // 1-12
     const [selectedDay, setSelectedDay] = useState(initialState.selectedDay);
     const [selectedMonth, setSelectedMonth] = useState(initialState.selectedMonth);
     const [selectedYear, setSelectedYear] = useState(initialState.selectedYear);
+
+    useEffect(() => {
+        setYearInput(prev => {
+            const parsed = parseInt(prev, 10);
+            if (prev === '-' || prev === '' || (!Number.isNaN(parsed) && parsed === currentYear)) {
+                return prev === String(currentYear) ? prev : (prev === '-' || prev === '' ? prev : String(currentYear));
+            }
+            return String(currentYear);
+        });
+    }, [currentYear]);
 
     useEffect(() => {
         try {
@@ -109,9 +137,9 @@ export default function Calendar() {
     // Generate matrix for the current month
     const calendarDays = useMemo(() => {
         const days = [];
-        const daysInMonth = new Date(currentYear, currentMonth, 0).getDate();
+        const daysInMonth = createFullYearDate(currentYear, currentMonth, 0).getDate();
         // get first day of the month (0 = Sunday, 1 = Monday ...)
-        const firstDayIndex = new Date(currentYear, currentMonth - 1, 1).getDay();
+        const firstDayIndex = createFullYearDate(currentYear, currentMonth - 1, 1).getDay();
 
         // pad start
         for (let i = 0; i < firstDayIndex; i++) {
@@ -298,11 +326,15 @@ export default function Calendar() {
                                 <span>
                                     {(() => {
                                         try {
-                                            return new Date(exportedProfile.year, exportedProfile.month - 1, exportedProfile.day).toLocaleDateString(language === 'fr' ? 'fr-FR' : 'en-US', {
-                                                day: 'numeric',
-                                                month: 'short',
-                                                year: 'numeric'
-                                            });
+                                            return formatDateWithFullYear(
+                                                createFullYearDate(exportedProfile.year, exportedProfile.month - 1, exportedProfile.day),
+                                                language === 'fr' ? 'fr-FR' : 'en-US',
+                                                {
+                                                    day: 'numeric',
+                                                    month: 'short',
+                                                    year: 'numeric'
+                                                }
+                                            );
                                         } catch {
                                             return `${exportedProfile.day}/${exportedProfile.month}/${exportedProfile.year}`;
                                         }
@@ -355,16 +387,32 @@ export default function Calendar() {
                             )}
                             {viewMode !== 'Years' && (
                                 <input
-                                    type="number"
+                                    type="text"
+                                    inputMode="text"
                                     className="input-field"
-                                    style={{ width: 'clamp(60px, 15vw, 90px)', padding: 'clamp(4px, 1vw, 6px)', fontSize: 'clamp(0.72rem, 1.8vw, 0.85rem)' }}
-                                    value={currentYear}
+                                    style={{ width: 'clamp(70px, 18vw, 100px)', padding: 'clamp(4px, 1vw, 6px)', fontSize: 'clamp(0.72rem, 1.8vw, 0.85rem)', textAlign: 'center' }}
+                                    value={yearInput}
                                     onFocus={(e) => e.target.select()}
                                     onChange={e => {
-                                        const val = parseInt(e.target.value, 10) || 2024;
-                                        setCurrentYear(val);
-                                        setSelectedYear(val);
-                                        setSelectedDay(d => clampDay(d, val, selectedMonth));
+                                        let valRaw = e.target.value.replace(/[^\d-]/g, '');
+                                        if (valRaw.indexOf('-') > 0) {
+                                            valRaw = valRaw[0] + valRaw.slice(1).replace(/-/g, '');
+                                        }
+                                        const maxLen = valRaw.startsWith('-') ? 7 : 6;
+                                        if (valRaw.length > maxLen) valRaw = valRaw.slice(0, maxLen);
+                                        setYearInput(valRaw);
+                                        if (valRaw === '' || valRaw === '-') return;
+                                        const val = parseInt(valRaw, 10);
+                                        if (!Number.isNaN(val)) {
+                                            setCurrentYear(val);
+                                            setSelectedYear(val);
+                                            setSelectedDay(d => clampDay(d, val, selectedMonth));
+                                        }
+                                    }}
+                                    onBlur={() => {
+                                        if (yearInput === '' || yearInput === '-') {
+                                            setYearInput(String(currentYear));
+                                        }
                                     }}
                                 />
                             )}
@@ -494,7 +542,7 @@ export default function Calendar() {
                             {Array.from({ length: 12 }, (_, i) => i + 1).map(m => {
                                 const isSelected = selectedMonth === m;
                                 const isThisMonth = m === today.getMonth() + 1 && currentYear === today.getFullYear();
-                                const monthName = new Date(currentYear, m - 1, 1).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-US', { month: 'short' });
+                                const monthName = createFullYearDate(currentYear, m - 1, 1).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-US', { month: 'short' });
                                 const uMonth = reduceCycle(m + reduceCycle(currentYear));
                                 const yearEarthSign = getEarthSign(currentYear, m, 15);
 
@@ -703,14 +751,18 @@ export default function Calendar() {
 
                         const cardBorder = luckyReasons.length > 0 ? '2px solid var(--accent-gold)' : '1px solid var(--border-color)';
                         const selectedDayOfYear = getDayOfYear(currentMonth, selectedDay, currentYear);
-                        const jan1MondayIndex = (new Date(currentYear, 0, 1).getDay() + 6) % 7;
+                        const jan1MondayIndex = (createFullYearDate(currentYear, 0, 1).getDay() + 6) % 7;
                         const selectedWeekOfYear = Math.ceil((selectedDayOfYear + jan1MondayIndex) / 7);
 
                         return (
                             <div className="card matrix-details-card" style={{ border: cardBorder }}>
                                 <div style={{ width: '100%', minWidth: 0, overflow: 'hidden' }}>
                                     <h3 style={{ margin: 0, fontSize: 'clamp(0.95rem, 1.5vw, 1.2rem)', fontWeight: 700, textAlign: 'center', wordBreak: 'break-word', lineHeight: 1.25 }}>
-                                        {new Date(currentYear, currentMonth - 1, selectedDay).toLocaleDateString(language === 'fr' ? 'fr-FR' : 'en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+                                        {formatDateWithFullYear(
+                                            createFullYearDate(currentYear, currentMonth - 1, selectedDay),
+                                            language === 'fr' ? 'fr-FR' : 'en-US',
+                                            { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }
+                                        )}
                                     </h3>
                                     <div style={{ textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '4px', fontStyle: 'italic', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px' }}>
                                         <span>{getOrdinal(selectedDayOfYear, language)} {t('day')}</span>
@@ -797,7 +849,7 @@ export default function Calendar() {
 
                                  {exportedProfile ? (() => {
                                     const pCycles = calculatePersonalCycles(exportedProfile.month, exportedProfile.day, currentMonth, selectedDay, currentYear);
-                                    const age = calculateAge({ year: exportedProfile.year, month: exportedProfile.month, day: exportedProfile.day }, new Date(currentYear, currentMonth - 1, selectedDay || 1));
+                                    const age = calculateAge({ year: exportedProfile.year, month: exportedProfile.month, day: exportedProfile.day }, createFullYearDate(currentYear, currentMonth - 1, selectedDay || 1));
                                     return (
                                         <div style={{
                                             display: 'grid',
@@ -855,7 +907,7 @@ export default function Calendar() {
                     {viewMode === 'Months' && (() => {
                         const uMonthRaw = selectedMonth + reduceCycle(currentYear);
                         const uMonth = reduceCycle(uMonthRaw);
-                        const monthName = new Date(currentYear, selectedMonth - 1, 1).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-US', { month: 'long' });
+                        const monthName = createFullYearDate(currentYear, selectedMonth - 1, 1).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-US', { month: 'long' });
                         const selectedMonthYearSign = getEarthSign(currentYear, selectedMonth, 15);
                         const selectedMonthSkySign = getWesternSign(selectedMonth, 15);
                         let luckyReasons: React.ReactNode[] = [];
@@ -1041,12 +1093,12 @@ export default function Calendar() {
                     {/* Exported Profile: Planetary Aspects (Years = long, Months = medium, Days = wheel + exact aspects) */}
                     {exportedProfile && (() => {
                         const natalPlacements = calculatePlanetaryPlacements(
-                            new Date(exportedProfile.year, exportedProfile.month - 1, exportedProfile.day)
+                            createFullYearDate(exportedProfile.year, exportedProfile.month - 1, exportedProfile.day)
                         );
                         const natalSunSignIndex = natalPlacements.find((p) => p.id === 'Sun')?.signIndex ?? 0;
 
                         if (viewMode === 'Days') {
-                            const selectedDate = new Date(currentYear, currentMonth - 1, selectedDay || 1);
+                            const selectedDate = createFullYearDate(currentYear, currentMonth - 1, selectedDay || 1);
                             const now = new Date();
                             const isToday =
                                 selectedDate.getFullYear() === now.getFullYear() &&
@@ -1073,7 +1125,7 @@ export default function Calendar() {
                         }
 
                         if (viewMode === 'Months') {
-                            const monthMid = new Date(currentYear, selectedMonth - 1, 15);
+                            const monthMid = createFullYearDate(currentYear, selectedMonth - 1, 15);
                             const sunTransit = evaluateSunSignGeneralTransits(natalSunSignIndex, calculatePlanetaryPlacements(monthMid));
 
                             return (
@@ -1086,7 +1138,7 @@ export default function Calendar() {
                         }
 
                         if (viewMode === 'Years') {
-                            const yearMid = new Date(selectedYear, 5, 15);
+                            const yearMid = createFullYearDate(selectedYear, 5, 15);
                             const sunTransit = evaluateSunSignGeneralTransits(natalSunSignIndex, calculatePlanetaryPlacements(yearMid));
 
                             return (
@@ -1104,7 +1156,7 @@ export default function Calendar() {
                     {/* Basic Calendar (No Exported Profile): Current Sky Wheel & Aspects for Daily View relative to device time */}
                     {!exportedProfile && viewMode === 'Days' && (() => {
                         const now = new Date();
-                        const skyDate = new Date(
+                        const skyDate = createFullYearDate(
                             currentYear,
                             currentMonth - 1,
                             selectedDay || 1,

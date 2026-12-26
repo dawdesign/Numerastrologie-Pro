@@ -110,11 +110,22 @@ export default function PlanetaryPlacementWheel({
     ? language === 'fr'
       ? "Aujourd'hui"
       : 'Today'
-    : referenceDate.toLocaleDateString(language === 'fr' ? 'fr-FR' : 'en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    : (() => {
+      const locale = language === 'fr' ? 'fr-FR' : 'en-US';
+      const options: Intl.DateTimeFormatOptions = {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      };
+      const y = referenceDate.getFullYear();
+      if (y <= 0) {
+        return new Intl.DateTimeFormat(locale, options)
+          .formatToParts(referenceDate)
+          .map((p) => (p.type === 'year' ? String(y) : p.value))
+          .join('');
+      }
+      return referenceDate.toLocaleDateString(locale, options);
+    })();
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--spacing-md)' }}>

@@ -96,8 +96,9 @@ function toJulianDaysJ2000(date: Date, useExactTime = false): number {
   if (useExactTime) {
     return (date.getTime() - epoch) / 86400000;
   }
-  const utcNoon = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12, 0, 0);
-  return (utcNoon - epoch) / 86400000;
+  const utcNoon = new Date(Date.UTC(2000, 0, 1, 12, 0, 0));
+  utcNoon.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  return (utcNoon.getTime() - epoch) / 86400000;
 }
 
 /** Solve Kepler's equation M = E - e*sin(E) */
@@ -570,15 +571,20 @@ export function calculatePeriodPlanetaryAspects(
   defaultOrb = 5
 ): PlanetaryAspect[] {
   const stepDays = span === 'long' ? 5 : 2;
-  const startMs = Date.UTC(periodStart.getFullYear(), periodStart.getMonth(), periodStart.getDate());
-  const endMs = Date.UTC(periodEnd.getFullYear(), periodEnd.getMonth(), periodEnd.getDate());
+  const startUtc = new Date(Date.UTC(2000, 0, 1, 0, 0, 0));
+  startUtc.setUTCFullYear(periodStart.getFullYear(), periodStart.getMonth(), periodStart.getDate());
+  const endUtc = new Date(Date.UTC(2000, 0, 1, 0, 0, 0));
+  endUtc.setUTCFullYear(periodEnd.getFullYear(), periodEnd.getMonth(), periodEnd.getDate());
+  const startMs = startUtc.getTime();
+  const endMs = endUtc.getTime();
   const totalDays = Math.max(0, Math.round((endMs - startMs) / 86400000));
 
   // Track unique passes keyed by `${refPlanet}:${type}:${natalPlanet}:${startDateISO}`
   const passMap = new Map<string, PlanetaryAspect>();
 
   for (let offset = 0; offset <= totalDays; offset += stepDays) {
-    const sampleDate = new Date(
+    const sampleDate = new Date(2000, 0, 1, 12, 0, 0);
+    sampleDate.setFullYear(
       periodStart.getFullYear(),
       periodStart.getMonth(),
       periodStart.getDate() + offset

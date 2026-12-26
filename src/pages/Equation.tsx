@@ -483,11 +483,20 @@ export default function Equation() {
                                 <span>
                                     {(() => {
                                         try {
-                                            return new Date(exportedProfile.year, exportedProfile.month - 1, exportedProfile.day).toLocaleDateString(language === 'fr' ? 'fr-FR' : 'en-US', {
+                                            const dt = new Date(2000, exportedProfile.month - 1, exportedProfile.day);
+                                            dt.setFullYear(exportedProfile.year, exportedProfile.month - 1, exportedProfile.day);
+                                            const locale = language === 'fr' ? 'fr-FR' : 'en-US';
+                                            const options: Intl.DateTimeFormatOptions = {
                                                 day: 'numeric',
                                                 month: 'short',
                                                 year: 'numeric'
-                                            });
+                                            };
+                                            return exportedProfile.year <= 0
+                                                ? new Intl.DateTimeFormat(locale, options)
+                                                    .formatToParts(dt)
+                                                    .map(p => (p.type === 'year' ? String(exportedProfile.year) : p.value))
+                                                    .join('')
+                                                : dt.toLocaleDateString(locale, options);
                                         } catch {
                                             return `${exportedProfile.day}/${exportedProfile.month}/${exportedProfile.year}`;
                                         }
